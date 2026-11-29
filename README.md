@@ -115,7 +115,7 @@ The production build creates `main.js` in the repository root. Release tags must
 
 ## Release status
 
-The source code is public. Version `2.8.35` is distributed only through its matching reviewed export and [GitHub Release](https://github.com/lufie/KnowGrove/releases); the Obsidian community directory then discovers that exact version. Current verification status is tracked in [docs/COMMUNITY_PLUGIN_RELEASE.md](https://github.com/lufie/KnowGrove/blob/main/docs/COMMUNITY_PLUGIN_RELEASE.md).
+The current [GitHub Release is 2.9.0](https://github.com/lufie/KnowGrove/releases/tag/2.9.0). For the version available in the community directory, check the [KnowGrove listing](https://community.obsidian.md/plugins/knowgrove).
 
 ## License
 
