@@ -6,7 +6,7 @@
 
 KnowGrove (言续 in Chinese) is a local-first knowledge workflow for people who collect more than they can organize. It keeps the original material in your Obsidian vault, helps extract useful structure, connects it to topics and evidence, and turns it into work you can reuse.
 
-Current source version: `2.8.35`. Obsidian community updates follow the matching GitHub release.
+Current source version: `2.9.0`. Obsidian community updates follow the matching GitHub release.
 
 ## One workflow from source to output
 
@@ -34,6 +34,7 @@ Your vault remains the source of truth. KnowGrove has no client telemetry; AI wo
 - **Comments and block references:** comment on selected text and reuse a complete source block through native Obsidian block embeds.
 - **Evidence-based creation:** turn selected source material into outlines, reports, long-form drafts, and channel-specific versions.
 - **Safe attachment cleanup:** track attachments that were previously referenced and ask before moving an orphaned file to the Obsidian trash.
+- **Scoped reset:** preview and reset research screening, pending property reviews, attachment history, or preferences in KnowGrove settings. The plugin saves a backup first. If a vault-wide attachment check finds historical orphans, you can select which files to move to the trash from the same check.
 
 ## Language support
 

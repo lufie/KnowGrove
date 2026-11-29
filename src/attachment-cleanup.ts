@@ -33,6 +33,8 @@ export {
 
 const FULL_SCAN_YIELD_INTERVAL = 10;
 const FULL_SCAN_YIELD_DELAY_MS = 4;
+export const ATTACHMENT_CONSISTENCY_REPORT_PATH = "_KnowGrove/附件与链接检查.md";
+export const ATTACHMENT_CONSISTENCY_REPORT_MARKER = "<!-- knowgrove:attachment-consistency-report -->";
 
 export type AttachmentCleanupReason = "reference-removed" | "source-deleted" | "manual" | "daily";
 
@@ -274,6 +276,8 @@ export class AttachmentCleanupManager {
   private scanPromise?: Promise<void>;
   private fullScanRunning = false;
   private fullScanCancelRequested = false;
+  private historyRevision = 0;
+  private cleanupRunning = false;
   private pendingPromptReason: AttachmentCleanupReason = "reference-removed";
   private readonly pendingPromptPaths = new Set<string>();
   private readonly pendingMetadataSourcePaths = new Map<string, Set<string>>();
@@ -324,8 +328,23 @@ export class AttachmentCleanupManager {
     this.loadPersistedIndex();
   }
 
+  resetHistoryIndex(): void {
+    this.stop();
+    this.historyRevision += 1;
+    this.pendingPreviousReferences.clear();
+    this.pendingPreviousContentReferences.clear();
+    this.pendingPromptPaths.clear();
+    this.pendingMetadataSourcePaths.clear();
+    this.pendingPromptReason = "reference-removed";
+    this.configurationChanged();
+  }
+
   isFullScanActive(): boolean {
     return this.fullScanRunning;
+  }
+
+  isHistoryResetBusy(): boolean {
+    return this.fullScanRunning || this.cleanupRunning;
   }
 
   cancelFullScan(): boolean {
@@ -518,6 +537,7 @@ export class AttachmentCleanupManager {
     const report = this.renderConsistencyReport(broken, shared, misplaced, orphaned);
     await this.writeConsistencyReport(report);
     new Notice(`附件与链接检查完成：断链 ${broken.length}，待整理 ${misplaced.length}，共享 ${shared.length}，历史失联 ${orphaned.length}`);
+    if (orphaned.length) this.openCleanup(orphaned, "manual");
   }
 
   async scan(manual = true, onProgress?: AttachmentScanProgressListener): Promise<void> {
@@ -533,11 +553,28 @@ export class AttachmentCleanupManager {
     const candidates = this.orphanCandidates(0);
     this.plugin.settings.lastAttachmentCleanupScanAt = Date.now();
     await this.plugin.savePluginData();
-    if (!candidates.length) {
-      if (manual) new Notice("没有发现历史使用后失联的附件");
-      return;
-    }
-    new AttachmentCleanupModal(this.plugin, candidates, manual ? "manual" : "daily", (paths) => this.trash(paths)).open();
+    if (candidates.length) this.openCleanup(candidates, manual ? "manual" : "daily");
+    else if (manual) new Notice("没有发现历史使用后失联的附件");
+  }
+
+  private openCleanup(
+    candidates: AttachmentCandidate[],
+    reason: AttachmentCleanupReason,
+    metadataByPath?: Map<string, Set<string>>,
+  ): void {
+    const revision = this.historyRevision;
+    new AttachmentCleanupModal(this.plugin, candidates, reason, async (paths) => {
+      if (revision !== this.historyRevision) {
+        throw new Error("附件引用历史已重置。再次运行检查以生成新报告。");
+      }
+      if (this.cleanupRunning) throw new Error("已有附件清理正在运行");
+      this.cleanupRunning = true;
+      try {
+        return await this.trash(paths, metadataByPath);
+      } finally {
+        this.cleanupRunning = false;
+      }
+    }).open();
   }
 
   private async runFullScan(
@@ -614,6 +651,7 @@ export class AttachmentCleanupManager {
 
   private async refreshSource(file: TFile, promptForRemoved = true): Promise<void> {
     if (!isAttachmentReferenceSource(file.path) || this.isExcludedPath(file.path)) return;
+    const revision = this.historyRevision;
     const previous = this.pendingPreviousReferences.get(file.path)
       ?? this.referencesBeforeRefresh(file.path);
     const previousContent = this.pendingPreviousContentReferences.get(file.path)
@@ -621,11 +659,13 @@ export class AttachmentCleanupManager {
     this.pendingPreviousReferences.delete(file.path);
     this.pendingPreviousContentReferences.delete(file.path);
     const next = await this.readReferenceSnapshotFromContent(file);
+    if (revision !== this.historyRevision) return;
     if (next.all.size) this.sourceReferences.set(file.path, next.all);
     else this.sourceReferences.delete(file.path);
     if (next.content.size) this.sourceContentReferences.set(file.path, next.content);
     else this.sourceContentReferences.delete(file.path);
     if (this.recordCurrentUsage(this.sourceReferences, this.sourceContentReferences)) await this.plugin.savePluginData();
+    if (revision !== this.historyRevision) return;
     if (
       file.extension === "md"
       && this.plugin.settings.autoOrganizeAttachments
@@ -634,7 +674,7 @@ export class AttachmentCleanupManager {
       const plans = this.buildMovePlansForSource(file, next.content);
       if (plans.length) await this.executeMovePlans(plans);
     }
-    if (!promptForRemoved || !this.plugin.settings.enableAttachmentCleanup) return;
+    if (revision !== this.historyRevision || !promptForRemoved || !this.plugin.settings.enableAttachmentCleanup) return;
     const removed = new Set(Array.from(previous).filter((path) => !next.all.has(path)));
     this.queuePotentialOrphans(removed, "reference-removed");
     const removedFromContent = new Set(Array.from(previousContent).filter((path) => !next.content.has(path)));
@@ -780,7 +820,7 @@ export class AttachmentCleanupManager {
       "状态: 已检查",
       `检查时间: ${new Date().toISOString()}`,
       "---",
-      "<!-- knowgrove:attachment-consistency-report -->",
+      ATTACHMENT_CONSISTENCY_REPORT_MARKER,
       "# 附件与链接检查",
       "",
       `- 断开的附件链接：${broken.length}`,
@@ -804,14 +844,14 @@ export class AttachmentCleanupManager {
       "",
       ...(orphaned.length ? orphaned.map((item) => `- \`${item.path}\`；历史来源：${item.previousSourcePaths?.map((source) => `\`${source}\``).join("、") || "未知"}`) : ["- 无"]),
       "",
-      "> 此报告只记录问题，不会自动修改或删除文件。请使用“整理当前笔记附件”“整理全库附件”或“检查历史失联附件”预览后执行。",
+      "> 发现历史失联附件时，检查完成后会打开清理窗口。勾选并确认后，所选附件才会移入回收站。位置问题可通过“整理当前笔记附件”或“整理全库附件”处理。",
       "",
     ];
     return lines.join("\n");
   }
 
   private async writeConsistencyReport(content: string): Promise<void> {
-    const path = "_KnowGrove/附件与链接检查.md";
+    const path = ATTACHMENT_CONSISTENCY_REPORT_PATH;
     await this.ensureFolder(parentVaultPath(path));
     const existing = this.plugin.app.vault.getAbstractFileByPath(path);
     let file: TFile;
@@ -1036,7 +1076,7 @@ export class AttachmentCleanupManager {
       const metadataByPath = new Map(candidates.flatMap((candidate) => candidate.metadataSourcePaths?.length
         ? [[candidate.path, new Set(candidate.metadataSourcePaths)] as const]
         : []));
-      new AttachmentCleanupModal(this.plugin, candidates, reason, (selected) => this.trash(selected, metadataByPath)).open();
+      this.openCleanup(candidates, reason, metadataByPath);
     }
   }
 

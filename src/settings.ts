@@ -84,7 +84,7 @@ export class KnowGroveSettingTab extends PluginSettingTab {
       desc: "配置大模型、稍后阅读、属性管理、知识工作台与增强功能。",
       aliases: [
         "大模型配置", "模型选择", "Read It Later", "阅读列表", "浏览器剪藏", "手机剪藏",
-        "属性管理", "知识工作台", "主题列表", "附件清理", "录音", "内容解析", "增强功能",
+        "属性管理", "知识工作台", "主题列表", "附件清理", "录音", "内容解析", "增强功能", "重置",
       ],
       render: (setting) => {
         setting.settingEl.empty();
@@ -154,6 +154,15 @@ export class KnowGroveSettingTab extends PluginSettingTab {
       "配置可选的笔记整理与效率增强能力。",
     );
     this.renderEnhancementSettings(enhancementModule);
+
+    new Setting(containerEl)
+      .setName("重置插件数据")
+      .setDesc("按范围清除历史记录或恢复默认偏好。")
+      .addButton((button) => button
+        .setButtonText("选择重置范围")
+        .onClick(() => void this.plugin.openPluginReset(() => {
+          if (containerEl.isConnected) this.renderContent(containerEl);
+        })));
     localizeKnowGroveElement(containerEl);
   }
 

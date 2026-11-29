@@ -9,6 +9,7 @@ import "./knowledge-cycle.test";
 import "./knowledge-workspace.test";
 import "./research-output.test";
 import "./research-sources.test";
+import "./plugin-reset.test";
 import "./block-drag.test";
 import "./brand-migration.test";
 import "./browser-capture.test";

@@ -25,7 +25,13 @@ import { basename, isAbsolute, relative, sep } from "node:path";
 import { AIPropertyBatchModal } from "./ai-property-modal";
 import { TranscriptRepairModal, repairTranscriptNote } from "./transcript-repair";
 import type { TranscriptReadability } from "./transcript-readability";
-import { AttachmentCleanupManager, normalizeAttachmentExtensions, type AttachmentScanProgress } from "./attachment-cleanup";
+import {
+  ATTACHMENT_CONSISTENCY_REPORT_MARKER,
+  ATTACHMENT_CONSISTENCY_REPORT_PATH,
+  AttachmentCleanupManager,
+  normalizeAttachmentExtensions,
+  type AttachmentScanProgress,
+} from "./attachment-cleanup";
 import {
   buildAIBatchPropertyPrompt,
   aiManagedDimensions,
@@ -207,6 +213,14 @@ import { PropertyIssueModal } from "./property-issue-modal";
 import { ThemeSynthesisModal } from "./theme-synthesis-modal";
 import { ResearchOutputModal } from "./research-output-modal";
 import { ResearchSourceScreeningModal } from "./research-source-screening-modal";
+import { PluginResetModal } from "./plugin-reset-modal";
+import {
+  PLUGIN_RESET_SCOPES,
+  resetPluginPreferences,
+  resetResearchSourceHistory,
+  type PluginResetCounts,
+  type PluginResetScope,
+} from "./plugin-reset";
 import {
   ChannelDerivativeModal,
   CreationConfirmModal,
@@ -421,6 +435,13 @@ function mergeRepairSummary(target: ReferenceRepairSummary, source: ReferenceRep
   target.recoveredFromContext += source.recoveredFromContext;
 }
 
+interface PluginResetFileChange {
+  scope: PluginResetScope;
+  path: string;
+  before: string;
+  after: string;
+}
+
 export default class KnowGrovePlugin extends Plugin {
   data: KnowGroveData = {
     schemaVersion: PROPERTY_RULE_SCHEMA_VERSION,
@@ -432,6 +453,10 @@ export default class KnowGrovePlugin extends Plugin {
     pendingPropertyReviews: {},
   };
   settings: KnowGroveSettings = createDefaultSettings();
+  private pendingPluginDataSave: Promise<void> = Promise.resolve();
+  private pluginResetRunning = false;
+  private researchSourceResetRevision = 0;
+  private researchSourceWrites = 0;
   private tooltipEl?: HTMLElement;
   private tooltipHideTimer?: number;
   private refreshTimer?: number;
@@ -822,6 +847,11 @@ export default class KnowGrovePlugin extends Plugin {
       id: "scan-unreferenced-attachments",
       name: "检查历史失联附件",
       callback: () => void this.scanUnreferencedAttachments(),
+    });
+    this.addCommand({
+      id: "reset-plugin-data",
+      name: translateKnowGroveText("重置插件数据"),
+      callback: () => void this.openPluginReset(),
     });
     this.addCommand({
       id: "check-attachment-link-consistency",
@@ -1394,6 +1424,7 @@ export default class KnowGrovePlugin extends Plugin {
   }
 
   async scanUnreferencedAttachments(): Promise<void> {
+    if (this.pluginResetRunning) return;
     const manager = this.attachmentCleanupManager;
     if (!manager) return;
     const notice = new Notice("正在准备附件检查…", 0);
@@ -1408,6 +1439,7 @@ export default class KnowGrovePlugin extends Plugin {
   }
 
   async checkAttachmentLinkConsistency(): Promise<void> {
+    if (this.pluginResetRunning) return;
     const manager = this.attachmentCleanupManager;
     if (!manager) {
       new Notice("附件检查组件尚未就绪，请重新加载插件后再试");
@@ -2363,7 +2395,201 @@ export default class KnowGrovePlugin extends Plugin {
   async savePluginData(): Promise<void> {
     this.data.schemaVersion = PROPERTY_RULE_SCHEMA_VERSION;
     this.data.settings = this.settings;
-    await this.saveData(this.data);
+    const snapshot = structuredClone(this.data);
+    const save = this.pendingPluginDataSave.then(() => this.saveData(snapshot));
+    this.pendingPluginDataSave = save.catch(() => undefined);
+    await save;
+  }
+
+  async openPluginReset(onComplete?: () => void): Promise<void> {
+    try {
+      const fileScopes = ["research", "attachment-history"] as const;
+      const results = await Promise.allSettled(fileScopes.map((scope) => this.collectPluginResetFiles(new Set([scope]))));
+      const unavailable: Partial<Record<PluginResetScope, string>> = {};
+      const files: PluginResetFileChange[] = [];
+      for (const [index, result] of results.entries()) {
+        if (result.status === "fulfilled") files.push(...result.value);
+        else unavailable[fileScopes[index]!] = `${translateKnowGroveText("无法读取重置范围")}: ${this.errorMessage(result.reason)}`;
+      }
+      const counts = this.pluginResetCounts(files);
+      new PluginResetModal(this.app, counts, unavailable, async (scopes) => {
+        const backup = await this.resetPluginData(scopes, counts);
+        window.setTimeout(() => onComplete?.(), 0);
+        return backup;
+      }).open();
+    } catch (error) {
+      new Notice(`${translateKnowGroveText("无法读取重置范围")}: ${this.errorMessage(error)}`);
+    }
+  }
+
+  private pluginResetCounts(files: PluginResetFileChange[]): PluginResetCounts {
+    return {
+      research: files.filter((file) => file.scope === "research").length,
+      "property-reviews": Object.keys(this.data.pendingPropertyReviews).length,
+      "attachment-history": Object.keys(this.data.attachmentUsage).length,
+    };
+  }
+
+  private async collectPluginResetFiles(scopes: ReadonlySet<PluginResetScope>): Promise<PluginResetFileChange[]> {
+    const changes: PluginResetFileChange[] = [];
+    const adapter = this.app.vault.adapter;
+    if (scopes.has("research")) {
+      const topicFiles = this.filesUnderVaultFolder(RESEARCH_TOPIC_WORKSPACE_ROOT)
+        .filter((file) => file.extension === "md");
+      for (const topic of topicFiles) {
+        const content = await this.app.vault.cachedRead(topic);
+        const info = getFrontMatterInfo(content);
+        if (!info.exists || !/^knowgrove_research_topic:\s*true\s*$/m.test(info.frontmatter)) continue;
+        if (/^(?:资料范围|候选资料|候选扫描版本|候选扫描时间):/m.test(info.frontmatter)) {
+          throw new Error(`${translateKnowGroveText("请先在双窗格研究中打开旧课题以完成迁移")}: ${topic.path}`);
+        }
+        for (const path of [researchSourceStatePath(topic.path), legacyResearchSourceStatePath(topic.path)]) {
+          if (!(await adapter.exists(path))) continue;
+          const before = await adapter.read(path);
+          const state: unknown = JSON.parse(before);
+          if (!state || typeof state !== "object" || Array.isArray(state) || !("version" in state) || state.version !== 1) {
+            throw new Error(`${translateKnowGroveText("无法识别课题筛选文件")}: ${path}`);
+          }
+          const { scannedAt: _scannedAt, ...stored } = state as Record<string, unknown>;
+          const next = {
+            ...stored,
+            ...resetResearchSourceHistory(state, (source) => Boolean(this.app.vault.getFileByPath(source))),
+          };
+          if (JSON.stringify(next) === JSON.stringify(state)) continue;
+          changes.push({ scope: "research", path, before, after: `${JSON.stringify(next, null, 2)}\n` });
+        }
+      }
+    }
+    if (scopes.has("attachment-history")) {
+      const path = ATTACHMENT_CONSISTENCY_REPORT_PATH;
+      const file = this.app.vault.getFileByPath(path);
+      if (file) {
+        const before = await this.app.vault.read(file);
+        if (before.split("\n").some((line) => line.trim() === ATTACHMENT_CONSISTENCY_REPORT_MARKER)) {
+          const after = [
+            ATTACHMENT_CONSISTENCY_REPORT_MARKER,
+            "# 附件与链接检查",
+            "",
+            translateKnowGroveText("附件引用历史已重置。再次运行检查以生成新报告。"),
+            "",
+          ].join("\n");
+          if (before !== after) changes.push({ scope: "attachment-history", path, before, after });
+        }
+      }
+    }
+    return changes;
+  }
+
+  private pluginResetSnapshot(scopes: ReadonlySet<PluginResetScope>): string {
+    const settings = structuredClone(this.settings);
+    settings.browserCapture.accessToken = "";
+    settings.browserCapture.savedDomainSessions = {};
+    return JSON.stringify({
+      ...(scopes.has("settings") ? { settings } : {}),
+      ...(scopes.has("property-reviews") ? { pendingPropertyReviews: this.data.pendingPropertyReviews } : {}),
+      ...(scopes.has("attachment-history") ? {
+        attachmentUsage: this.data.attachmentUsage,
+        lastAttachmentCleanupScanAt: this.settings.lastAttachmentCleanupScanAt,
+      } : {}),
+    });
+  }
+
+  private async replacePluginResetFile(path: string, expected: string, replacement: string): Promise<void> {
+    const replace = (current: string): string => {
+      if (current !== expected) throw new Error(`${translateKnowGroveText("文件已变化，请重新预览")}: ${path}`);
+      return replacement;
+    };
+    const file = this.app.vault.getFileByPath(path);
+    if (file) await this.app.vault.process(file, replace);
+    else await this.app.vault.adapter.process(path, replace);
+  }
+
+  private async resetPluginData(scopes: ReadonlySet<PluginResetScope>, expected: PluginResetCounts): Promise<string> {
+    if (!scopes.size || [...scopes].some((scope) => !PLUGIN_RESET_SCOPES.includes(scope))) {
+      throw new Error(translateKnowGroveText("选择重置范围"));
+    }
+    if (this.pluginResetRunning || (scopes.has("research") && this.researchSourceWrites)
+      || this.attachmentCleanupManager?.isHistoryResetBusy() || this.aiRunState.running) {
+      throw new Error(translateKnowGroveText("请等待正在运行的检查或属性任务完成，再重置。"));
+    }
+    this.pluginResetRunning = true;
+    let backup = "";
+    const changedFiles: PluginResetFileChange[] = [];
+    try {
+      const files = await this.collectPluginResetFiles(scopes);
+      const counts = this.pluginResetCounts(files);
+      if ([...scopes].some((scope) => counts[scope] !== expected[scope])) {
+        throw new Error(translateKnowGroveText("记录已变化。请关闭窗口并重新预览。"));
+      }
+      const previousData = this.pluginResetSnapshot(scopes);
+      const folder = normalizePath(`${this.app.vault.configDir}/plugins/${this.manifest.id}/reset-backups`);
+      const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+      backup = `${folder}/${timestamp}-${crypto.randomUUID()}.json`;
+      await this.ensureAdapterFolder(folder.split("/"));
+      const adapter = this.app.vault.adapter;
+      const payload = `${JSON.stringify({
+        version: 1,
+        createdAt: timestamp,
+        scopes: [...scopes],
+        data: JSON.parse(previousData) as unknown,
+        files: files.map(({ path, before }) => ({ path, content: before })),
+      }, null, 2)}\n`;
+      await adapter.write(backup, payload);
+      if (await adapter.read(backup) !== payload) throw new Error(translateKnowGroveText("重置备份校验失败"));
+
+      for (const { path, before, after, scope } of files) {
+        await this.replacePluginResetFile(path, before, after);
+        changedFiles.push({ path, before, after, scope });
+      }
+      if (this.pluginResetSnapshot(scopes) !== previousData || this.attachmentCleanupManager?.isHistoryResetBusy() || this.aiRunState.running) {
+        throw new Error(translateKnowGroveText("记录已变化。请关闭窗口并重新预览。"));
+      }
+
+      const previousSettings = this.settings;
+      const previousReviews = this.data.pendingPropertyReviews;
+      const previousUsage = this.data.attachmentUsage;
+      if (scopes.has("research")) this.researchSourceResetRevision += 1;
+      if (scopes.has("settings")) this.settings = resetPluginPreferences(this.settings);
+      if (scopes.has("property-reviews")) this.data.pendingPropertyReviews = {};
+      if (scopes.has("attachment-history")) {
+        this.settings = { ...this.settings, lastAttachmentCleanupScanAt: 0 };
+        this.data.attachmentUsage = {};
+        this.attachmentCleanupManager?.resetHistoryIndex();
+      }
+      try {
+        if (scopes.has("settings") || scopes.has("property-reviews") || scopes.has("attachment-history")) {
+          await this.savePluginData();
+        }
+      } catch (error) {
+        this.settings = previousSettings;
+        this.data.settings = previousSettings;
+        this.data.pendingPropertyReviews = { ...previousReviews, ...this.data.pendingPropertyReviews };
+        this.data.attachmentUsage = { ...previousUsage, ...this.data.attachmentUsage };
+        this.attachmentCleanupManager?.configurationChanged();
+        await this.savePluginData().catch((rollbackError: unknown) => console.error("KnowGrove: reset data rollback failed", rollbackError));
+        throw error;
+      }
+    } catch (error) {
+      for (const file of changedFiles.reverse()) {
+        await this.replacePluginResetFile(file.path, file.after, file.before)
+          .catch((rollbackError: unknown) => console.error("KnowGrove: reset file rollback failed", rollbackError));
+      }
+      throw new Error(backup ? `${this.errorMessage(error)} (${backup})` : this.errorMessage(error));
+    } finally {
+      this.pluginResetRunning = false;
+    }
+    if (scopes.has("property-reviews") && this.latestPropertyCapture?.state === "needs-review") this.latestPropertyCapture = undefined;
+    if (scopes.has("settings")) {
+      this.resetAutoCompletionTracking();
+      this.clearAIProviderDetection();
+      this.attachmentCleanupManager?.configurationChanged();
+      this.syncTopicIndexAvailability();
+      this.scheduleCoreSidebarMaintenance();
+      this.refreshReadingViews();
+      this.documentAnchorManager?.refreshAll();
+    }
+    void this.scanPropertyWorkspace().catch((error: unknown) => console.error("KnowGrove: reset view refresh failed", error));
+    return backup;
   }
 
   private desktopLinkFolder(): string {
@@ -4014,7 +4240,13 @@ export default class KnowGrovePlugin extends Plugin {
 
   private async writeResearchSourceState(workspacePath: string, state: ResearchSourceState): Promise<void> {
     const path = normalizePath(researchSourceStatePath(workspacePath));
-    await this.app.vault.adapter.write(path, `${JSON.stringify(normalizeResearchSourceState(state), null, 2)}\n`);
+    if (this.pluginResetRunning) throw new Error(translateKnowGroveText("记录已变化。请关闭窗口并重新预览。"));
+    this.researchSourceWrites += 1;
+    try {
+      await this.app.vault.adapter.write(path, `${JSON.stringify(normalizeResearchSourceState(state), null, 2)}\n`);
+    } finally {
+      this.researchSourceWrites -= 1;
+    }
   }
 
   private async hydrateResearchTopicSources(
@@ -4851,6 +5083,7 @@ export default class KnowGrovePlugin extends Plugin {
     topic: KnowledgeResearchTopicSummary,
     candidates: KnowledgeThemeDocument[],
   ): Promise<void> {
+    const revision = this.researchSourceResetRevision;
     try {
       const existingState = await this.readResearchSourceState(topic.workspacePath)
         ?? normalizeResearchSourceState({ version: 1, candidates: [], rejected: [] });
@@ -4888,7 +5121,9 @@ export default class KnowGrovePlugin extends Plugin {
         ...topic.candidateDocuments,
       ].filter((document) => !rejected.has(document.path))
         .map((document) => [document.path, document])).values()).slice(0, 120);
+      if (this.pluginResetRunning || revision !== this.researchSourceResetRevision) return;
       const file = await this.ensureKnowledgeResearchTopicFiles(theme, { ...topic, candidateDocuments });
+      if (this.pluginResetRunning || revision !== this.researchSourceResetRevision) return;
       await this.writeResearchSourceState(file.path, normalizeResearchSourceState({
         version: 1,
         adopted: existingState.adopted,
@@ -5086,6 +5321,7 @@ export default class KnowGrovePlugin extends Plugin {
     candidates: KnowledgeThemeDocument[],
     onApplied: () => Promise<void>,
   ): Promise<void> {
+    const revision = this.researchSourceResetRevision;
     if (!this.settings.aiProperties.enabled) {
       new Notice("请先在插件设置中启用 AI 自动属性并选择模型");
       this.openPropertySettings();
@@ -5125,6 +5361,9 @@ export default class KnowGrovePlugin extends Plugin {
     }
     if (!decisions.length) throw new Error("模型没有返回可用的筛选结果");
     new ResearchSourceScreeningModal(this, decisions, candidates, async () => {
+      if (this.pluginResetRunning || revision !== this.researchSourceResetRevision) {
+        throw new Error(translateKnowGroveText("记录已变化。请关闭窗口并重新预览。"));
+      }
       await this.applyResearchSourceDecisions(theme, topic, decisions);
       await onApplied();
     }).open();
