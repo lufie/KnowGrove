@@ -86,30 +86,39 @@ interface StrongRange {
 }
 
 const CJK_STRONG_CLOSE = /[）)】］」』”’》〉]\*\*(?=\p{Script=Han})/u;
+const CJK_STRONG_OPEN = /\p{Script=Han}\*\*[（(【［「『“‘《〈]/u;
+const INLINE_CODE_OR_WIKILINK = /(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)|\[\[[^\]\n]+\]\]/g;
 
 export function cjkPreviewStrongRanges(text: string): StrongRange[] {
-  if (!CJK_STRONG_CLOSE.test(text) || /[\\`[\]<>$%]|\*{3,}/u.test(text)) return [];
-  const marks = Array.from(text.matchAll(/\*\*/g), (match) => match.index);
+  if ((!CJK_STRONG_CLOSE.test(text) && !CJK_STRONG_OPEN.test(text)) || text.includes("![")) return [];
+
+  // Ignore markers inside inline code and wikilinks while retaining source offsets.
+  const masked = text.replace(INLINE_CODE_OR_WIKILINK, (token) => "x".repeat(token.length));
+  if (/[\\`[\]<>$%]|\*{3,}/u.test(masked)) return [];
+  const marks = Array.from(masked.matchAll(/\*\*/g), (match) => match.index);
   if (marks.length % 2 !== 0) return [];
 
   const ranges: StrongRange[] = [];
-  let repairedClose = false;
+  let repaired = false;
   for (let index = 0; index < marks.length; index += 2) {
     const open = marks[index];
     const close = marks[index + 1];
     if (open === undefined || close === undefined) return [];
-    const inner = text.slice(open + 2, close);
+    const inner = masked.slice(open + 2, close);
     if (!inner || inner.trim() !== inner || inner.includes("*")) return [];
-    const previous = text[open - 1] ?? " ";
-    const next = text[close + 2] ?? " ";
-    if (/^[\p{P}\p{S}]/u.test(inner) && !/[\s\p{P}\p{S}]/u.test(previous)) return [];
+    const previous = masked[open - 1] ?? " ";
+    const next = masked[close + 2] ?? " ";
+    if (/^[\p{P}\p{S}]/u.test(inner) && !/[\s\p{P}\p{S}]/u.test(previous)) {
+      if (!CJK_STRONG_OPEN.test(masked.slice(open - 1, open + 3))) return [];
+      repaired = true;
+    }
     if (/[\p{P}\p{S}]$/u.test(inner) && !/[\s\p{P}\p{S}]/u.test(next)) {
-      if (!CJK_STRONG_CLOSE.test(text.slice(close - 1, close + 3))) return [];
-      repairedClose = true;
+      if (!CJK_STRONG_CLOSE.test(masked.slice(close - 1, close + 3))) return [];
+      repaired = true;
     }
     ranges.push({ from: open + 2, to: close });
   }
-  return repairedClose ? ranges : [];
+  return repaired ? ranges : [];
 }
 
 function visibleCjkStrongRanges(view: EditorView): Map<number, StrongRange[]> {

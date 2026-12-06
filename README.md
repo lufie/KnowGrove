@@ -6,7 +6,7 @@
 
 KnowGrove (言续 in Chinese) is a local-first knowledge workflow for people who collect more than they can organize. It keeps the original material in your Obsidian vault, helps extract useful structure, connects it to topics and evidence, and turns it into work you can reuse.
 
-Current source version: `2.9.1`. Obsidian community updates follow the matching GitHub release.
+Current source version: `2.9.2`. Obsidian community updates follow the matching GitHub release.
 
 ## One workflow from source to output
 
