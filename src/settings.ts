@@ -36,12 +36,12 @@ function cliExecutablePlaceholder(provider: AIProviderId): string {
   const placeholders: Partial<Record<AIProviderId, string>> = {
     "codex-cli": "/opt/homebrew/bin/codex",
     "claude-cli": "/opt/homebrew/bin/claude",
-    "antigravity-cli": "/Users/liyijie/.local/bin/agy",
-    "qoder-cli": "/Users/liyijie/.local/bin/qodercli",
-    "kimi-cli": "/Users/liyijie/.local/bin/kimi",
-    "minimax-cli": "/Users/liyijie/.local/bin/mmx",
-    "glm-cli": "/Users/liyijie/.local/bin/zai",
-    "codebuddy-cli": "/Users/liyijie/.local/bin/codebuddy",
+    "antigravity-cli": "~/.local/bin/agy",
+    "qoder-cli": "~/.local/bin/qodercli",
+    "kimi-cli": "~/.local/bin/kimi",
+    "minimax-cli": "~/.local/bin/mmx",
+    "glm-cli": "~/.local/bin/zai",
+    "codebuddy-cli": "~/.local/bin/codebuddy",
   };
   return placeholders[provider] ?? "CLI 可执行文件路径";
 }
