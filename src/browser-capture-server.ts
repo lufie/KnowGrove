@@ -1,3 +1,4 @@
+import type { AIExecutionPlan } from "./ai-execution-plan";
 import { FileSystemAdapter, getLanguage, Platform, TFile, normalizePath, requestUrl, type App } from "obsidian";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { access, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -15,7 +16,7 @@ import type {
 import { runLocalCommand } from "./ai-provider";
 import { resolveProbedTool } from "./tool-probe";
 import { findEmbeddedTranscriptSections, prepareCaptureReadability, wrapEmbeddedTranscript } from "./transcript-pipeline";
-import { normalizeKnowGroveLocale, type KnowGroveLocale } from "./i18n";
+import { formatKnowGroveText, normalizeKnowGroveLocale, translateKnowGroveText, type KnowGroveLocale } from "./i18n";
 import {
   BROWSER_CAPTURE_SKILLS,
   browserCaptureChunkPrompt,
@@ -40,6 +41,7 @@ import {
   detectInterruptedCapture,
   detectCaptureErrorShell,
   detectLinkNoteCandidate,
+  isSavedReadingLink,
   LOCAL_MEDIA_EXTENSION,
   detectWhisperImplementation,
   whisperNeedsPcmConversion,
@@ -136,6 +138,7 @@ export interface BrowserCaptureJob {
     verifiedAt?: string;
   };
   resumeFromRaw?: boolean;
+  needsConfirmedProvider?: boolean;
   createdNotePath?: string;
   createdAttachmentPaths?: string[];
   cancelRequestedAt?: string;
@@ -159,7 +162,7 @@ interface BrowserCaptureHost {
   getSettings(): KnowGroveSettings;
   saveSettings(): Promise<void>;
   getProviders(force?: boolean): Promise<AIProviderAvailability[]>;
-  runProvider(provider: AIProviderId, prompt: string, signal?: AbortSignal): Promise<{
+  runProvider(provider: AIProviderId, prompt: string, signal?: AbortSignal, plan?: AIExecutionPlan): Promise<{
     output: string;
     providerId: AIProviderId;
     handoffCount: number;
@@ -167,7 +170,7 @@ interface BrowserCaptureHost {
   getSkillInstruction(pageType: BrowserCapturePageType): Promise<string>;
   suppressNewNoteInitialization(path: string): void;
   suppressAutomaticLinkNote(path: string): void;
-  enrichCapturedFile(file: TFile): Promise<void>;
+  enrichCapturedFile(file: TFile, skipAI?: boolean): Promise<void>;
 }
 
 interface ExtractedSource {
@@ -598,13 +601,18 @@ export class BrowserCaptureServer {
     address: `http://${HOST}:47831`,
   };
   private readonly jobs = new Map<string, BrowserCaptureJob>();
+  private readonly confirmedProviders = new Map<string, AIExecutionPlan>();
   private readonly capturedSources = new Map<string, ExtractedSource>();
   private readonly captureSessions = new Map<string, BrowserCaptureSessionContext>();
   private readonly pendingPairings = new Map<string, PendingPairing>();
   private readonly queue: string[] = [];
   private readonly jobAbortControllers = new Map<string, AbortController>();
   private readonly activeJobRuns = new Map<string, Promise<void>>();
-  private readonly originalTargetContents = new Map<string, { path: string; content: string }>();
+  private readonly originalTargetContents = new Map<string, {
+    path: string;
+    content: string;
+    savedLink?: { lastWrite?: string };
+  }>();
   private readonly currentNotePaths = new Map<string, string>();
   private readonly queuedNotePreparations = new Map<string, Promise<TFile>>();
   private readonly reservedPlaceholderPaths = new Set<string>();
@@ -639,6 +647,7 @@ export class BrowserCaptureServer {
           this.currentNotePaths.delete(id);
           this.jobAbortControllers.delete(id);
           this.capturedSources.delete(id);
+          this.confirmedProviders.delete(id);
           this.captureSessions.delete(id);
           this.originalTargetContents.delete(id);
           this.queuedNotePreparations.delete(id);
@@ -742,6 +751,7 @@ export class BrowserCaptureServer {
       }
     }
     this.capturedSources.clear();
+    this.confirmedProviders.clear();
     this.captureSessions.clear();
     await this.persistJobs().catch(() => undefined);
     this.status = {
@@ -769,9 +779,12 @@ export class BrowserCaptureServer {
     return true;
   }
 
-  async enqueueLinkNote(file: TFile, source: "manual" | "auto"): Promise<BrowserCaptureJob> {
+  async enqueueLinkNote(file: TFile, source: "manual" | "auto", confirmed?: AIExecutionPlan): Promise<BrowserCaptureJob> {
     if (file.extension !== "md") throw new Error("只能解析 Markdown 链接笔记");
     const content = await this.host.app.vault.read(file);
+    if (source === "auto" && isSavedReadingLink(content)) {
+      throw new Error("此链接已保存，可在阅读列表中选择总结");
+    }
     const candidate = detectLinkNoteCandidate(content, file.basename);
     const interrupted = candidate ? null : detectInterruptedCapture(content, file.basename);
     if (!candidate && !interrupted) {
@@ -786,12 +799,15 @@ export class BrowserCaptureServer {
         || this.currentNotePaths.get(job.id) === file.path
       ),
     );
-    if (existing) return existing;
+    if (existing) {
+      if (confirmed) throw new Error("这篇笔记已有处理任务，请等完成后再试。");
+      return existing;
+    }
     const url = candidate?.url ?? interrupted!.url;
     const pageType = candidate?.pageType
       ?? interrupted?.pageType
       ?? classifyBrowserCaptureUrl(url);
-    const providerId = selectedCaptureProvider(this.host.getSettings().aiProperties.provider, pageType);
+    const providerId = confirmed?.settings.provider ?? selectedCaptureProvider(this.host.getSettings().aiProperties.provider, pageType);
     const job = await this.createJob({
       url,
       title: candidate?.title ?? interrupted!.title,
@@ -801,7 +817,9 @@ export class BrowserCaptureServer {
       targetPath: file.path,
       mediaPath: candidate?.mediaPath,
       resumeFromRaw: Boolean(interrupted),
+      needsConfirmedProvider: confirmed ? true : undefined,
     });
+    if (confirmed) this.confirmedProviders.set(job.id, confirmed);
     try {
       const admitted = await enqueueAfterInitialCaptureNote(job, (queuedJob) => this.ensureInitialNote(queuedJob), (id) => {
         this.queue.push(id);
@@ -965,7 +983,9 @@ export class BrowserCaptureServer {
       const provider = providers.find((item) => item.id === providerId);
       if (!provider?.available) {
         sendJson(response, 409, {
-          error: `${provider?.name ?? providerId} 当前不可用，请在“大模型配置”中重新选择`,
+          error: formatKnowGroveText("{name} 当前不可用，请在“用 AI 总结资料”中重新选择", {
+            name: provider ? translateKnowGroveText(provider.name) : providerId,
+          }),
         }, origin);
         return;
       }
@@ -1175,7 +1195,7 @@ export class BrowserCaptureServer {
 
   private async createJob(payload: Pick<
     BrowserCaptureJob,
-    "url" | "title" | "pageType" | "providerId" | "source" | "targetPath" | "mediaPath" | "resumeFromRaw"
+    "url" | "title" | "pageType" | "providerId" | "source" | "targetPath" | "mediaPath" | "resumeFromRaw" | "needsConfirmedProvider"
   >): Promise<BrowserCaptureJob> {
     const skill = browserCaptureSkill(payload.pageType);
     const job: BrowserCaptureJob = {
@@ -1290,6 +1310,7 @@ export class BrowserCaptureServer {
     let noteFile: TFile | undefined;
     let extracted: ExtractedSource | undefined;
     let lastWrittenContent = "";
+    let savedLink: { lastWrite?: string } | undefined;
     const outputLocale = job.pageType === "article" ? "zh-CN" : systemCaptureOutputLocale();
     try {
       throwIfCaptureAborted(signal);
@@ -1324,7 +1345,8 @@ export class BrowserCaptureServer {
       let interrupted: ReturnType<typeof detectInterruptedCapture> = null;
       if (job.targetPath) {
         const current = await this.host.app.vault.read(noteFile);
-        this.originalTargetContents.set(id, { path: noteFile.path, content: current });
+        savedLink = isSavedReadingLink(current) ? {} : undefined;
+        this.originalTargetContents.set(id, { path: noteFile.path, content: current, savedLink });
         if (job.resumeFromRaw) {
           interrupted = detectInterruptedCapture(current, noteFile.basename);
           if (!interrupted || interrupted.url !== job.url) {
@@ -1387,7 +1409,7 @@ export class BrowserCaptureServer {
             this.articleDatePrefix(noteFile, extracted.publishedAt),
             this.host.getSettings().browserCapture.prefixArticleTitleWithDate,
           );
-          noteFile = await this.renameArticleToTitle(noteFile, extracted.title, id);
+          if (!savedLink) noteFile = await this.renameArticleToTitle(noteFile, extracted.title, id);
           const embeddedMedia = extracted.embeddedMedia
             ?? this.captureSessions.get(id)?.mediaCandidates
             ?? [];
@@ -1415,7 +1437,7 @@ export class BrowserCaptureServer {
             this.articleDatePrefix(noteFile, extracted.publishedAt),
             this.host.getSettings().browserCapture.prefixArticleTitleWithDate,
           );
-          noteFile = await this.renameArticleToTitle(noteFile, extracted.title, id);
+          if (!savedLink) noteFile = await this.renameArticleToTitle(noteFile, extracted.title, id);
         }
         const generatedRawNote = buildRawCaptureNote({
           pageType: job.pageType,
@@ -1457,12 +1479,21 @@ export class BrowserCaptureServer {
               frontmatter["作者"] = extracted!.author.trim();
             }
           });
-          const current = await this.host.app.vault.read(noteFile);
-          lastWrittenContent = replaceGeneratedFrontmatter(rawNote, current);
-        } else {
-          lastWrittenContent = rawNote;
         }
-        await this.host.app.vault.modify(noteFile, lastWrittenContent);
+        if (savedLink) {
+          lastWrittenContent = await this.host.app.vault.process(noteFile, (current) => {
+            if (!isSavedReadingLink(current) || detectLinkNoteCandidate(current)?.url !== job.url) {
+              throw new Error("笔记正文或来源已更改，已保留你的修改。");
+            }
+            return replaceGeneratedFrontmatter(rawNote, current);
+          });
+          savedLink.lastWrite = lastWrittenContent;
+        } else {
+          lastWrittenContent = job.targetPath
+            ? replaceGeneratedFrontmatter(rawNote, await this.host.app.vault.read(noteFile))
+            : rawNote;
+          await this.host.app.vault.modify(noteFile, lastWrittenContent);
+        }
       }
       throwIfCaptureAborted(signal);
       await this.updateJob(id, {
@@ -1515,10 +1546,20 @@ export class BrowserCaptureServer {
         readability.transcript,
         readability.articleSource,
       );
-      const completedContent = latestContent === lastWrittenContent
+      let completedContent = latestContent === lastWrittenContent
         ? enhanced
         : replaceGeneratedFrontmatter(enhanced, latestContent);
-      await this.host.app.vault.modify(noteFile, completedContent);
+      if (savedLink) {
+        completedContent = await this.host.app.vault.process(noteFile, (current) => {
+          if (captureBodyForConflictCheck(current) !== captureBodyForConflictCheck(lastWrittenContent)) {
+            throw new Error("笔记正文或来源已更改，已保留你的修改。");
+          }
+          return current === latestContent ? completedContent : replaceGeneratedFrontmatter(completedContent, current);
+        });
+        savedLink.lastWrite = completedContent;
+      } else {
+        await this.host.app.vault.modify(noteFile, completedContent);
+      }
       if (latestContent !== lastWrittenContent) {
         await this.host.app.fileManager.processFrontMatter(noteFile, (frontmatter: Record<string, unknown>) => {
           delete frontmatter["KnowGrove采集状态"];
@@ -1528,9 +1569,9 @@ export class BrowserCaptureServer {
         progress: 97,
         message: "正在识别内容所属的领域与主题",
       });
-      await this.host.enrichCapturedFile(noteFile);
+      await this.host.enrichCapturedFile(noteFile, job.needsConfirmedProvider);
       throwIfCaptureAborted(signal);
-      noteFile = await this.moveToConfiguredOutput(noteFile, job.pageType, id);
+      if (!savedLink) noteFile = await this.moveToConfiguredOutput(noteFile, job.pageType, id);
       throwIfCaptureAborted(signal);
       noteFile = await this.verifyCompletedCapture(id, noteFile, completedContent);
       await this.updateJob(id, {
@@ -1593,6 +1634,7 @@ export class BrowserCaptureServer {
       }
     } finally {
       this.capturedSources.delete(id);
+      this.confirmedProviders.delete(id);
       this.captureSessions.delete(id);
       this.jobAbortControllers.delete(id);
       this.originalTargetContents.delete(id);
@@ -1610,7 +1652,15 @@ export class BrowserCaptureServer {
     }
     if (plan.restoreTarget) {
       const original = this.originalTargetContents.get(id);
-      if (original) {
+      if (original?.savedLink) {
+        const file = this.host.app.vault.getAbstractFileByPath(original.path);
+        const lastWrite = original.savedLink.lastWrite;
+        if (file instanceof TFile && lastWrite) {
+          await this.host.app.vault.process(file, (current) => current === lastWrite
+            ? replaceGeneratedFrontmatter(original.content, current)
+            : current).catch(() => undefined);
+        }
+      } else if (original) {
         const currentPath = this.currentNotePaths.get(id) ?? original.path;
         let file = this.host.app.vault.getAbstractFileByPath(currentPath);
         if (
@@ -1626,6 +1676,7 @@ export class BrowserCaptureServer {
     }
     this.queue.splice(0, this.queue.length, ...this.queue.filter((queuedId) => queuedId !== id));
     this.capturedSources.delete(id);
+    this.confirmedProviders.delete(id);
     this.captureSessions.delete(id);
     this.originalTargetContents.delete(id);
     this.queuedNotePreparations.delete(id);
@@ -2808,7 +2859,9 @@ export class BrowserCaptureServer {
     prompt: string,
     signal: AbortSignal,
   ): Promise<string> {
-    const result = await this.host.runProvider(job.providerId, prompt, signal);
+    const confirmed = this.confirmedProviders.get(job.id);
+    if (job.needsConfirmedProvider && !confirmed) throw new Error("请重新确认处理这份资料的服务。");
+    const result = await this.host.runProvider(job.providerId, prompt, signal, confirmed);
     if (result.providerId !== job.providerId) {
       job.providerId = result.providerId;
       await this.updateJob(job.id, {

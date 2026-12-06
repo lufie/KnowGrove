@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createDefaultSettings, resolveHomeLayout } from "../src/types";
 import {
   KNOWGROVE_READING_VIEW_TYPE,
   LEGACY_READING_VIEW_TYPE,
@@ -82,4 +83,24 @@ test("renames only legacy research source sidecars", () => {
     legacyResearchSourceStatePath("_KnowGrove/课题/主题.md"),
     "_KnowGrove/课题/主题.reading-companion-sources.json",
   );
+});
+
+test("only a new vault without plugin data starts with the simple home", () => {
+  assert.equal(resolveHomeLayout(null), "simple");
+  assert.equal(resolveHomeLayout({}), "classic");
+  assert.equal(resolveHomeLayout({ homeLayout: "classic" }), "classic");
+  assert.equal(resolveHomeLayout({ homeLayout: "simple" }), "simple");
+});
+
+test("new installations defer background integrations without changing legacy defaults", () => {
+  const simple = createDefaultSettings("simple");
+  const classic = createDefaultSettings();
+  assert.equal(simple.browserCapture.enabled, false);
+  assert.equal(simple.browserCapture.autoProcessLinkNotes, false);
+  assert.equal(simple.autoMarkNewNotes, false);
+  assert.equal(simple.desktopCapture.externalMarkdownOpenerEnabled, false);
+  assert.equal(classic.browserCapture.enabled, true);
+  assert.equal(classic.browserCapture.autoProcessLinkNotes, true);
+  assert.equal(classic.autoMarkNewNotes, true);
+  assert.equal(classic.desktopCapture.externalMarkdownOpenerEnabled, true);
 });

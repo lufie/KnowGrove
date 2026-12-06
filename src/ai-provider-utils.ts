@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AIProviderAvailability, AIProviderId } from "./types";
 
 export const FALLBACK_PROVIDER_MODELS: Partial<Record<AIProviderId, string[]>> = {
@@ -146,4 +147,18 @@ export function buildCodexTextArguments(model: string, isolated = false): string
   if (model.trim()) args.push("--model", model.trim());
   args.push("-");
   return args;
+}
+
+/** Keep the models probe and the subsequent request on the same API base. */
+export function taskCompletionEndpoint(provider: "anthropic-api" | "openai-compatible", endpoint: string): string {
+  const base = (endpoint.trim() || (provider === "anthropic-api" ? "https://api.anthropic.com/v1" : "http://127.0.0.1:11434/v1"))
+    .replace(/\/+$/, "").replace(/\/(?:models|messages|chat\/completions)$/i, "");
+  return provider === "anthropic-api" ? `${base}/messages` : `${base}/chat/completions`;
+}
+
+
+export function taskAPISecretId(provider: "anthropic-api" | "openai-compatible", endpoint: string): string {
+  const destination = taskCompletionEndpoint(provider, endpoint);
+  const hash = createHash("sha256").update(provider + "|" + destination).digest("hex");
+  return "knowgrove-" + hash.slice(0, 48);
 }

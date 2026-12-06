@@ -1,3 +1,5 @@
+import { CAPTURE_NOTE_MARKER, READING_LINK_METHOD, safeCaptureFileName } from "./browser-capture-core";
+
 export type DesktopRecordingState =
   | "idle"
   | "requesting"
@@ -53,8 +55,6 @@ export interface DesktopRecordingSnapshot {
   notePath?: string;
 }
 
-const CAPTURE_NOTE_MARKER = "<!-- knowgrove:capture-note v=1 -->";
-
 function localCalendarDate(date: Date): string {
   const valid = Number.isNaN(date.getTime()) ? new Date() : date;
   return [
@@ -70,7 +70,7 @@ export interface LocalMediaImportProgress {
   id: string;
   title: string;
   notePath?: string;
-  state: "copying" | "queued" | "completed" | "failed";
+  state: "copying" | "saved" | "queued" | "completed" | "failed";
   message: string;
 }
 
@@ -228,6 +228,21 @@ export function formatRecordingDuration(milliseconds: number): string {
   return hours > 0
     ? `${pad(hours)}:${pad(minutes)}:${pad(remainder)}`
     : `${pad(minutes)}:${pad(remainder)}`;
+}
+
+export function savedLinkFileStem(url: URL): string {
+  const host = url.hostname.replace(/^www\./i, "");
+  let name = url.pathname.split("/").filter(Boolean).pop() ?? "";
+  try {
+    name = decodeURIComponent(name);
+  } catch {
+    // A URL may contain a literal percent character in its path.
+  }
+  return safeCaptureFileName(name ? `${host} - ${name}` : host);
+}
+
+export function buildSavedReadingLink(url: string): string {
+  return ["---", `收藏方式: ${READING_LINK_METHOD}`, `来源链接: ${JSON.stringify(url)}`, "---", "", url, ""].join("\n");
 }
 
 export function buildBatchLinkNote(url: string, title: string, capturedAt: Date): string {

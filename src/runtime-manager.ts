@@ -1,3 +1,4 @@
+import { formatKnowGroveText, translateKnowGroveText } from "./i18n";
 import { Platform, requestUrl } from "obsidian";
 import { createHash, verify } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -478,9 +479,9 @@ export class KnowGroveRuntimeManager {
   async install(onProgress: ProgressHandler = () => undefined): Promise<KnowGroveRuntimeInstallationRecord> {
     if (!Platform.isDesktopApp) throw new Error("本地运行包只支持 Obsidian 桌面版");
     const platform = detectRuntimePlatform(process.platform, process.arch);
-    if (!platform) throw new Error(`暂不支持当前系统：${process.platform}/${process.arch}`);
+    if (!platform) throw new Error(formatKnowGroveText("暂不支持当前系统：{platform}", { platform: `${process.platform}/${process.arch}` }));
     const settings = this.host.getRuntimeSettings();
-    onProgress({ phase: "checking", message: "正在检查已有运行环境", completedBytes: 0, totalBytes: 0 });
+    onProgress({ phase: "checking", message: translateKnowGroveText("正在检查已有运行环境"), completedBytes: 0, totalBytes: 0 });
     try {
       const { manifest } = await this.fetchManifest(settings.manifestUrl);
       if (settings.mode !== "managed" && settings.preferExistingTools) {
@@ -504,7 +505,7 @@ export class KnowGroveRuntimeManager {
           }
           onProgress({
             phase: "checking",
-            message: `发现运行组件更新 ${installed.runtimeVersion} → ${manifest.runtimeVersion}`,
+            message: formatKnowGroveText("发现运行组件更新 {from} → {to}", { from: installed.runtimeVersion, to: manifest.runtimeVersion }),
             completedBytes: 0,
             totalBytes: 0,
           });
@@ -516,7 +517,9 @@ export class KnowGroveRuntimeManager {
       const totalBytes = totalArtifactBytes(artifacts);
       const free = await this.freeDiskBytes();
       if (free !== undefined && free < totalBytes * 1.25) {
-        throw new Error(`空间不足：需要约 ${formatRuntimeBytes(totalBytes * 1.25)}，当前可用 ${formatRuntimeBytes(free)}`);
+        throw new Error(formatKnowGroveText("空间不足：需要约 {needed}，当前可用 {available}", {
+          needed: formatRuntimeBytes(totalBytes * 1.25), available: formatRuntimeBytes(free),
+        }));
       }
       return await this.installArtifacts(manifest, platform, artifacts, onProgress);
     } catch (error) {
@@ -574,7 +577,7 @@ export class KnowGroveRuntimeManager {
         await mkdir(dirname(output), { recursive: true });
         onProgress({
           phase: "downloading",
-          message: `正在下载 ${artifact.id}`,
+          message: formatKnowGroveText("正在下载 {name}", { name: artifact.id }),
           completedBytes,
           totalBytes,
         });
@@ -582,27 +585,27 @@ export class KnowGroveRuntimeManager {
           completedBytes += bytes;
           onProgress({
             phase: "downloading",
-            message: `正在下载 ${artifact.id}`,
+            message: formatKnowGroveText("正在下载 {name}", { name: artifact.id }),
             completedBytes,
             totalBytes,
           });
         });
         onProgress({
           phase: "verifying",
-          message: `正在校验 ${artifact.id}`,
+          message: formatKnowGroveText("正在校验 {name}", { name: artifact.id }),
           completedBytes,
           totalBytes,
         });
         const actual = await sha256File(output);
         if (actual.toLowerCase() !== artifact.sha256.toLowerCase()) {
-          throw new Error(`${artifact.id} 校验失败，已停止安装`);
+          throw new Error(formatKnowGroveText("{name} 校验失败，已停止安装", { name: artifact.id }));
         }
         if (artifact.executable && process.platform !== "win32") await chmod(output, 0o755);
         files[artifact.id] = join(destination, artifact.target);
       }
       onProgress({
         phase: "installing",
-        message: "正在启用已校验的组件",
+        message: translateKnowGroveText("正在启用已校验的组件"),
         completedBytes,
         totalBytes,
       });
@@ -630,7 +633,7 @@ export class KnowGroveRuntimeManager {
       settings.lastInstallError = "";
       await this.host.saveSettings();
       if (movedExisting) await rm(backup, { recursive: true, force: true });
-      onProgress({ phase: "completed", message: "KnowGrove 运行环境已就绪", completedBytes: totalBytes, totalBytes });
+      onProgress({ phase: "completed", message: translateKnowGroveText("KnowGrove 运行环境已就绪"), completedBytes: totalBytes, totalBytes });
       return record;
     } catch (error) {
       await rm(staging, { recursive: true, force: true }).catch(() => undefined);

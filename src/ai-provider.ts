@@ -1,4 +1,4 @@
-import { Platform, requestUrl } from "obsidian";
+import { Platform, requestUrl, type RequestUrlResponse } from "obsidian";
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -413,7 +413,7 @@ async function requestWithTimeout(
   url: string,
   headers: Record<string, string>,
   timeoutMilliseconds = 4_000,
-): Promise<number> {
+): Promise<RequestUrlResponse> {
   let timeoutId: number | undefined;
   try {
     const timeout = new Promise<never>((_, reject) => {
@@ -423,7 +423,7 @@ async function requestWithTimeout(
       requestUrl({ url, method: "GET", headers }),
       timeout,
     ]);
-    return response.status;
+    return response;
   } finally {
     if (timeoutId) window.clearTimeout(timeoutId);
   }
@@ -458,7 +458,7 @@ async function detectAnthropicAPI(
     return { ...base, available: false, configured: false, detail: "尚未选择 Anthropic 模型" };
   }
   try {
-    const status = await requestWithTimeout(
+    const { status } = await requestWithTimeout(
       modelListEndpoint(settings.endpoint, "https://api.anthropic.com/v1"),
       {
         "x-api-key": options.anthropicApiKey,
@@ -502,7 +502,7 @@ async function detectOpenAICompatibleAPI(
     headers.Authorization = `Bearer ${options.openAICompatibleApiKey}`;
   }
   try {
-    const status = await requestWithTimeout(
+    const { status } = await requestWithTimeout(
       modelListEndpoint(settings.endpoint, "http://127.0.0.1:11434/v1"),
       headers,
     );
@@ -521,6 +521,28 @@ async function detectOpenAICompatibleAPI(
       detail: `兼容接口不可用：${error instanceof Error ? error.message : String(error)}`,
     };
   }
+}
+
+export async function listTaskAPIModels(
+  provider: "anthropic-api" | "openai-compatible",
+  endpoint: string,
+  apiKey?: string,
+): Promise<string[]> {
+  const anthropic = provider === "anthropic-api";
+  if (anthropic && !apiKey) throw new Error("尚未保存 Anthropic API Key");
+  const headers: Record<string, string> = {};
+  if (anthropic) {
+    headers["x-api-key"] = apiKey!;
+    headers["anthropic-version"] = "2023-06-01";
+  } else if (apiKey) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+  const url = modelListEndpoint(endpoint, anthropic ? "https://api.anthropic.com/v1" : "http://127.0.0.1:11434/v1");
+  const response = await requestWithTimeout(url, headers);
+  if (response.status < 200 || response.status >= 300) throw new Error(`HTTP ${response.status}`);
+  const body = response.json as { data?: Array<{id?: unknown}> } | undefined;
+  return [...new Set((Array.isArray(body?.data) ? body.data : []).flatMap(model =>
+    typeof model?.id === "string" && model.id.trim() ? [model.id] : []))];
 }
 
 export async function detectAIProviders(

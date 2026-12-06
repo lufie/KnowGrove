@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
 import { access, readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import process from "node:process";
 
 const fixtures = JSON.parse(await readFile("tests/fixtures/capture-platforms.json", "utf8"));
-const runtimeYtDlp = "/Users/liyijie/Library/Application Support/KnowGrove/runtime/1.0.1/bin/yt-dlp";
+const runtimeYtDlp = join(homedir(), "Library", "Application Support", "KnowGrove", "runtime", "1.0.1", "bin", "yt-dlp");
 const ytDlp = process.env.KNOWGROVE_YTDLP || await access(runtimeYtDlp).then(() => runtimeYtDlp).catch(() => "yt-dlp");
 const concurrency = Math.max(1, Math.min(6, Number(process.env.KNOWGROVE_CAPTURE_CONCURRENCY) || 3));
 const timeoutMilliseconds = Math.max(10_000, Number(process.env.KNOWGROVE_CAPTURE_TIMEOUT_MS) || 60_000);

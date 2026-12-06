@@ -1,31 +1,7 @@
-import type { AIPropertySettings, AIProviderAvailability, AIProviderId } from "./types";
+import type { AIProviderId } from "./types";
 import { isIP } from "node:net";
 
-export interface AIImageExecutionPlan {
-  settings: AIPropertySettings;
-  availability: AIProviderAvailability[];
-  apiKey?: string;
-}
-
-export function createAIImageExecutionPlan(
-  settings: AIPropertySettings,
-  availability: AIProviderAvailability[],
-  apiKey?: string,
-): AIImageExecutionPlan {
-  const frozenAvailability = availability.map((provider) => ({
-    ...provider,
-    models: provider.models ? [...provider.models] : undefined,
-  }));
-  const selected = frozenAvailability.find((provider) => provider.id === settings.provider);
-  return {
-    settings: {
-      ...settings,
-      model: settings.model.trim() || selected?.configuredModel || settings.model,
-    },
-    availability: frozenAvailability,
-    apiKey,
-  };
-}
+export { createAIExecutionPlan as createAIImageExecutionPlan, type AIExecutionPlan as AIImageExecutionPlan } from "./ai-execution-plan";
 
 export function supportsAIImageProvider(provider: AIProviderId): boolean {
   return provider === "codex-cli" || provider === "anthropic-api" || provider === "openai-compatible";
