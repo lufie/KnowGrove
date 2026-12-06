@@ -4672,6 +4672,17 @@ button.knowgrove-property-issue-row:hover {
   align-items: center;
 }
 
+/* Keep the corrected strong spans independent of the native Markdown pairing. */
+.markdown-source-view.is-live-preview .knowgrove-cjk-strong-line .cm-strong {
+  font-weight: inherit;
+  color: inherit;
+}
+
+.markdown-source-view.is-live-preview .knowgrove-cjk-strong-line .knowgrove-cjk-strong {
+  font-weight: var(--bold-weight, 700);
+  color: var(--bold-color, inherit);
+}
+
 /* Desktop link capture and recorder */
 .knowgrove-capture-modal {
   width: min(560px, calc(100vw - var(--size-4-10)));
@@ -5788,11 +5799,16 @@ body.knowgrove-reorder-dragging * {
 /* Adorner 悬浮工具栏 */
 .knowgrove-adorner-toolbar {
   position: absolute;
-  top: -40px;
-  left: 50%;
-  transform: translateX(-50%);
+  inset: 6px 6px auto;
+  width: max-content;
+  max-width: calc(100% - 12px);
+  max-height: calc(100% - 12px);
+  box-sizing: border-box;
+  margin-inline: auto;
+  overflow: auto;
   pointer-events: auto;
-  display: flex;
+  display: none;
+  flex-wrap: wrap;
   align-items: center;
   gap: 3px;
   padding: 3px 8px;
@@ -5804,6 +5820,10 @@ body.knowgrove-reorder-dragging * {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
   z-index: 100002;
   white-space: nowrap;
+}
+
+.knowgrove-image-adorner.is-selected:not(.is-resizing) .knowgrove-adorner-toolbar {
+  display: flex;
 }
 
 .knowgrove-adorner-btn {
@@ -6162,31 +6182,81 @@ body.knowgrove-reorder-dragging * {
   margin: 0 2px;
 }
 
-/* 同行多图并排与等高画廊网格 (Multi-Image Equal-Height Grid) */
-.knowgrove-image-row {
+/* Keep consecutive native editor lines together while their images fit in the text column. */
+.is-live-preview .knowgrove-image-group:has(
+  > .cm-line > .image-embed,
+  > .cm-line > span > .image-embed
+) {
   display: flex;
-  flex-direction: row;
   flex-wrap: wrap;
-  gap: 12px;
-  align-items: stretch;
-  margin: 14px 0;
+  align-items: flex-start;
+  gap: 8px 12px;
+
+  &.knowgrove-image-group-with-text {
+    align-items: flex-end;
+  }
+
+  > .cm-line {
+    flex: 0 0 100%;
+  }
+
+  > .cm-line:has(> .image-embed, > span > .image-embed) {
+    flex-basis: auto;
+    width: max-content;
+    max-width: 100%;
+  }
 }
 
-.knowgrove-image-row-equal-height .image-embed {
-  flex: 1 1 auto;
+/* Adjacent image embeds retain their chosen widths and wrap within the text column. */
+:is(.is-live-preview .knowgrove-image-group > .cm-line, .markdown-preview-view p[data-knowgrove-image-row]):has(
+  > .image-embed,
+  > span > .image-embed
+) {
+  --knowgrove-image-gap: 12px;
   display: flex;
-  justify-content: center;
-  height: var(--knowgrove-row-height, 240px);
-  width: auto;
-  max-width: 100%;
-}
+  flex-wrap: wrap;
+  gap: 8px var(--knowgrove-image-gap);
+  align-items: flex-start;
+  text-indent: 0;
 
-.knowgrove-image-row-equal-height .image-embed img {
-  height: 100%;
-  width: auto;
-  max-width: 100%;
-  object-fit: cover;
-  border-radius: 8px;
+  &:is(.knowgrove-image-group-with-text > :first-child, [data-knowgrove-image-row="with-text"])::after {
+    content: "";
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  > .cm-widgetBuffer,
+  > span:empty,
+  &:not(.knowgrove-image-group-with-text > :first-child) > .cm-hmd-list-indent {
+    position: absolute;
+  }
+
+  &:is(.knowgrove-image-group-with-text > :first-child, [data-knowgrove-image-row="with-text"]) > :not(.image-embed, span:has(> .image-embed), .cm-widgetBuffer, span:empty) {
+    margin-inline-end: calc(-1 * var(--knowgrove-image-gap));
+  }
+
+  > :is(.image-embed, span:has(> .image-embed)) {
+    order: 2;
+    flex: 0 0 auto;
+    max-width: 100%;
+  }
+
+  > .image-embed,
+  > span > .image-embed {
+    display: block;
+    float: none;
+    margin: 0;
+    max-width: 100%;
+  }
+
+  .image-embed :is(.image-wrapper, img) {
+    max-width: 100%;
+  }
+
+  .image-embed img {
+    --knowgrove-image-row-height: auto;
+    height: auto;
+  }
 }
 
 .knowgrove-scroll-anchor-lock {

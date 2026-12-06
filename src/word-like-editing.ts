@@ -9,6 +9,7 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import type KnowGrovePlugin from "./main";
+import { parseImageOccurrences, type ImageOccurrence } from "./image-layout-core";
 import { imageTextManagedMarkerRanges } from "./image-to-text-core";
 
 export interface WordLikeEdit {
@@ -79,23 +80,106 @@ function mergedMarkerRanges(ranges: HiddenMarkerRange[]): HiddenMarkerRange[] {
   return merged;
 }
 
+interface StrongRange {
+  from: number;
+  to: number;
+}
+
+const CJK_STRONG_CLOSE = /[）)】］」』”’》〉]\*\*(?=\p{Script=Han})/u;
+
+export function cjkPreviewStrongRanges(text: string): StrongRange[] {
+  if (!CJK_STRONG_CLOSE.test(text) || /[\\`[\]<>$%]|\*{3,}/u.test(text)) return [];
+  const marks = Array.from(text.matchAll(/\*\*/g), (match) => match.index);
+  if (marks.length % 2 !== 0) return [];
+
+  const ranges: StrongRange[] = [];
+  let repairedClose = false;
+  for (let index = 0; index < marks.length; index += 2) {
+    const open = marks[index];
+    const close = marks[index + 1];
+    if (open === undefined || close === undefined) return [];
+    const inner = text.slice(open + 2, close);
+    if (!inner || inner.trim() !== inner || inner.includes("*")) return [];
+    const previous = text[open - 1] ?? " ";
+    const next = text[close + 2] ?? " ";
+    if (/^[\p{P}\p{S}]/u.test(inner) && !/[\s\p{P}\p{S}]/u.test(previous)) return [];
+    if (/[\p{P}\p{S}]$/u.test(inner) && !/[\s\p{P}\p{S}]/u.test(next)) {
+      if (!CJK_STRONG_CLOSE.test(text.slice(close - 1, close + 3))) return [];
+      repairedClose = true;
+    }
+    ranges.push({ from: open + 2, to: close });
+  }
+  return repairedClose ? ranges : [];
+}
+
+function visibleCjkStrongRanges(view: EditorView): Map<number, StrongRange[]> {
+  const lines = new Map<number, StrongRange[]>();
+  if (!isLivePreview(view)) return lines;
+  const doc = view.state.doc;
+  const tree = syntaxTree(view.state);
+  for (const visible of view.visibleRanges) {
+    const last = doc.lineAt(visible.to).number;
+    for (let number = doc.lineAt(visible.from).number; number <= last; number += 1) {
+      const line = doc.line(number);
+      if (lines.has(line.from)) continue;
+      const ranges = cjkPreviewStrongRanges(line.text);
+      if (!ranges.length) continue;
+      let protectedSyntax = false;
+      tree.iterate({
+        from: line.from,
+        to: line.to,
+        enter(node) {
+          if (/codeblock|fencedcode|indentedcode|comment|frontmatter|hmd-meta|math/i.test(node.name)) {
+            protectedSyntax = true;
+          }
+          return !protectedSyntax;
+        },
+      });
+      if (!protectedSyntax) lines.set(line.from, ranges);
+    }
+  }
+  return lines;
+}
+
 function hiddenFormattingMarkers(
   view: EditorView,
   includeWordLikeFormatting = true,
   managedMarkerRanges = imageTextManagedMarkerRanges(view.state.doc.toString()),
+  cjkStrong = includeWordLikeFormatting ? visibleCjkStrongRanges(view) : new Map<number, StrongRange[]>(),
 ): HiddenMarkerRange[] {
   if (!isLivePreview(view)) return [];
   const ranges: HiddenMarkerRange[] = managedMarkerRanges
     .filter((marker) => view.visibleRanges.some((visible) => marker.to >= visible.from && marker.from <= visible.to))
     .map((marker) => ({ ...marker, side: "open" }));
   if (!includeWordLikeFormatting) return mergedMarkerRanges(ranges);
+  for (const [start, boldRanges] of cjkStrong) {
+    for (const { from, to } of boldRanges) {
+      ranges.push(
+        { from: start + from - 2, to: start + from, side: "open" },
+        { from: start + to, to: start + to + 2, side: "close" },
+      );
+    }
+  }
+  const imagesByLine = new Map<number, ImageOccurrence[]>();
   syntaxTree(view.state).iterate({
     enter(node) {
       const line = view.state.doc.lineAt(node.from);
       if (isStandaloneMediaBlock(line.text)) return;
+      if (line.text.includes("![")) {
+        let images = imagesByLine.get(line.from);
+        if (!images) {
+          images = parseImageOccurrences(line.text);
+          imagesByLine.set(line.from, images);
+        }
+        // Let Obsidian render image syntax as a single embed.
+        if (images.some((image) => node.from >= line.from + image.from && node.to <= line.from + image.to)) return;
+      }
       const name = node.type.name;
       let markerLength = 0;
-      if (name.includes("formatting-strong")) markerLength = 2;
+      if (name.includes("formatting-strong")) {
+        if (cjkStrong.has(line.from)) return;
+        markerLength = 2;
+      }
       else if (name.includes("formatting-em")) markerLength = 1;
       else if (name.includes("formatting-highlight")) markerLength = 2;
       else if (name.includes("formatting-strikethrough")) markerLength = 2;
@@ -227,12 +311,19 @@ function markerDecorations(
   includeWordLikeFormatting: boolean,
   managedMarkerRanges = imageTextManagedMarkerRanges(view.state.doc.toString()),
 ): DecorationSet {
+  const cjkStrong = includeWordLikeFormatting ? visibleCjkStrongRanges(view) : new Map<number, StrongRange[]>();
   const ranges: Array<Range<Decoration>> = [
-    ...hiddenFormattingMarkers(view, includeWordLikeFormatting, managedMarkerRanges).map((range) => Decoration.replace({
+    ...hiddenFormattingMarkers(view, includeWordLikeFormatting, managedMarkerRanges, cjkStrong).map((range) => Decoration.replace({
       attributes: { "data-knowgrove-marker-side": range.side },
     }).range(range.from, range.to)),
     ...(includeWordLikeFormatting ? visibleTaskMarkerDecorations(view) : []),
   ];
+  for (const [start, boldRanges] of cjkStrong) {
+    ranges.push(Decoration.line({ class: "knowgrove-cjk-strong-line" }).range(start));
+    for (const { from, to } of boldRanges) {
+      ranges.push(Decoration.mark({ class: "knowgrove-cjk-strong" }).range(start + from, start + to));
+    }
+  }
   return Decoration.set(ranges, true);
 }
 
@@ -831,7 +922,7 @@ function selectedMediaLine(view: EditorView, event: MouseEvent): boolean {
   const targetNode = event.target as Node | null;
   const target = targetNode?.instanceOf(Element) ? targetNode : null;
   if (!target?.closest(".cm-line")) return false;
-  if (target.closest(".embed-actions, .image-resize-corner, a, button, audio, video, input, select, textarea")) {
+  if (target.closest(".image-embed, .embed-actions, .image-resize-corner, a, button, audio, video, input, select, textarea")) {
     return false;
   }
   const position = view.posAtCoords({ x: event.clientX, y: event.clientY });

@@ -222,6 +222,13 @@ import {
   type PluginResetScope,
 } from "./plugin-reset";
 import {
+  isUntouchedThemeWorkspace,
+  LEGACY_IMAGE_TEXT_QA,
+  LEGACY_IMAGE_TEXT_QA_HASHES,
+  matchesGeneratedThemeBase,
+  type WorkspaceResetArchive,
+} from "./workspace-reset";
+import {
   ChannelDerivativeModal,
   CreationConfirmModal,
   CreationRewriteModal,
@@ -346,7 +353,7 @@ import {
   type ReferenceRecord,
 } from "./types";
 import { TableResizer } from "./table-resizer";
-import { ImageLayoutEnhancer } from "./image-layout-enhancer";
+import { ImageLayoutEnhancer, imageRowEditorExtension } from "./image-layout-enhancer";
 import { ImageToTextService } from "./image-to-text";
 import { ImageTextConfirmModal, ImageTextProgressCenter, type ImageTextProgressTask } from "./image-to-text-modal";
 import {
@@ -440,6 +447,11 @@ interface PluginResetFileChange {
   path: string;
   before: string;
   after: string;
+}
+
+interface WorkspaceCleanupPlan {
+  archive: WorkspaceResetArchive[];
+  updates: PluginResetFileChange[];
 }
 
 export default class KnowGrovePlugin extends Plugin {
@@ -630,6 +642,7 @@ export default class KnowGrovePlugin extends Plugin {
     this.registerEditorExtension(createCommentEditorExtension(this));
     this.registerEditorExtension(createBlockDragEditorExtension(this));
     this.registerEditorExtension(createWordLikeEditingExtension(this));
+    this.registerEditorExtension(imageRowEditorExtension);
     this.registerMarkdownPostProcessor((el, context) => this.decorateReadingView(el, context.sourcePath));
     this.registerMarkdownCodeBlockProcessor("knowgrove-research-actions", (_source, el, context) => {
       this.renderResearchTopicActions(el, context.sourcePath);
@@ -2404,16 +2417,29 @@ export default class KnowGrovePlugin extends Plugin {
   async openPluginReset(onComplete?: () => void): Promise<void> {
     try {
       const fileScopes = ["research", "attachment-history"] as const;
-      const results = await Promise.allSettled(fileScopes.map((scope) => this.collectPluginResetFiles(new Set([scope]))));
+      const [results, workspaceResult] = await Promise.all([
+        Promise.allSettled(fileScopes.map((scope) => this.collectPluginResetFiles(new Set([scope])))),
+        this.collectWorkspaceCleanup().then(
+          (plan) => ({ plan }),
+          (error: unknown) => ({ error }),
+        ),
+      ]);
       const unavailable: Partial<Record<PluginResetScope, string>> = {};
       const files: PluginResetFileChange[] = [];
       for (const [index, result] of results.entries()) {
         if (result.status === "fulfilled") files.push(...result.value);
         else unavailable[fileScopes[index]!] = `${translateKnowGroveText("无法读取重置范围")}: ${this.errorMessage(result.reason)}`;
       }
-      const counts = this.pluginResetCounts(files);
-      new PluginResetModal(this.app, counts, unavailable, async (scopes) => {
-        const backup = await this.resetPluginData(scopes, counts);
+      const workspace = "plan" in workspaceResult ? workspaceResult.plan : undefined;
+      if ("error" in workspaceResult) {
+        unavailable["workspace-cleanup"] = `${translateKnowGroveText("无法读取重置范围")}: ${this.errorMessage(workspaceResult.error)}`;
+      }
+      const counts = this.pluginResetCounts(files, workspace);
+      new PluginResetModal(this.app, counts, unavailable, {
+        archive: workspace?.archive ?? [],
+        rebuild: workspace?.updates.map((change) => change.path) ?? [],
+      }, async (scopes) => {
+        const backup = await this.resetPluginData(scopes, counts, workspace);
         window.setTimeout(() => onComplete?.(), 0);
         return backup;
       }).open();
@@ -2422,12 +2448,111 @@ export default class KnowGrovePlugin extends Plugin {
     }
   }
 
-  private pluginResetCounts(files: PluginResetFileChange[]): PluginResetCounts {
+  private pluginResetCounts(files: PluginResetFileChange[], workspace?: WorkspaceCleanupPlan): PluginResetCounts {
     return {
       research: files.filter((file) => file.scope === "research").length,
+      "workspace-cleanup": (workspace?.archive.reduce((count, group) => count + group.files.length, 0) ?? 0)
+        + (workspace?.updates.length ?? 0),
       "property-reviews": Object.keys(this.data.pendingPropertyReviews).length,
       "attachment-history": Object.keys(this.data.attachmentUsage).length,
     };
+  }
+
+  private async workspaceArchiveDigest(path: string): Promise<string> {
+    const bytes = await this.app.vault.adapter.readBinary(path);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+
+  private async workspaceArchiveFiles(folder: string): Promise<string[]> {
+    const listing = await this.app.vault.adapter.list(folder);
+    const children = await Promise.all(listing.folders.map((path) => this.workspaceArchiveFiles(path)));
+    return [...listing.files, ...children.flat()].sort();
+  }
+
+  private async collectWorkspaceCleanup(): Promise<WorkspaceCleanupPlan> {
+    const snapshot = await this.scanPropertyWorkspace();
+    const adapter = this.app.vault.adapter;
+    const plan: WorkspaceCleanupPlan = { archive: [], updates: [] };
+    const resolved = Object.entries(this.app.metadataCache.resolvedLinks);
+    const references = Object.values(this.data.references);
+    const hasIncoming = (paths: string[], internal: (path: string) => boolean): boolean => {
+      const targets = new Set(paths);
+      return resolved.some(([source, links]) => !internal(source) && paths.some((path) => (links[path] ?? 0) > 0))
+        || references.some((reference) => targets.has(reference.sourcePath)
+          || Boolean(reference.targetPath && targets.has(reference.targetPath)));
+    };
+    const usedTopicNames = new Set(this.app.vault.getMarkdownFiles().flatMap((file) => {
+      const metadata = this.app.metadataCache.getFileCache(file)?.frontmatter;
+      return stringValues(metadata?.主题).map((value) => normalizeKnowledgeTopic(value).toLocaleLowerCase());
+    }));
+    for (const theme of snapshot.knowledgeThemes.filter((item) => item.workspaceExists)) {
+      if (!theme.workspacePath.startsWith(`${TOPIC_WORKSPACE_ROOT}/`) || !theme.basePath.startsWith(`${TOPIC_WORKSPACE_ROOT}/`)) continue;
+      const note = this.app.vault.getFileByPath(theme.workspacePath);
+      const base = this.app.vault.getFileByPath(theme.basePath);
+      if (!note || !base) continue;
+      const before = await this.app.vault.read(base);
+      const after = buildKnowledgeThemeBase(theme);
+      if (before.split(/\r?\n/).some((line) => /^\s*#/.test(line) && line !== "# KnowGrove managed topic Base")) continue;
+      let layout: unknown;
+      try {
+        layout = parseYaml(before) as unknown;
+      } catch {
+        continue;
+      }
+      if (!matchesGeneratedThemeBase(layout, parseYaml(after) as unknown)) continue;
+      const canArchive = !theme.documents.length && !theme.researchTopics.length && !theme.parentName
+        && !usedTopicNames.has(theme.name.toLocaleLowerCase())
+        && !snapshot.knowledgeThemes.some((child) => child.parentName?.toLocaleLowerCase() === theme.name.toLocaleLowerCase())
+        && !hasIncoming([note.path, base.path], (path) => path === note.path);
+      if (canArchive) {
+        const text = await this.app.vault.read(note);
+        const info = getFrontMatterInfo(text);
+        if (info.exists) {
+          const metadata = parseYaml(info.frontmatter) as Record<string, unknown> | null;
+          if (metadata && isUntouchedThemeWorkspace(text, metadata, theme) && !this.hasUnsavedWorkspaceEdit(note.path, text)) {
+            for (const path of [note.path, base.path]) {
+              plan.archive.push({ path, folder: false, files: [{ path, sha256: await this.workspaceArchiveDigest(path) }] });
+            }
+            continue;
+          }
+        }
+      }
+      if (after !== before) plan.updates.push({ scope: "workspace-cleanup", path: base.path, before, after });
+    }
+
+    if (this.app.vault.getAbstractFileByPath(LEGACY_IMAGE_TEXT_QA) instanceof TFolder) {
+      const files = await this.workspaceArchiveFiles(LEGACY_IMAGE_TEXT_QA);
+      const expected = Object.keys(LEGACY_IMAGE_TEXT_QA_HASHES).map((path) => `${LEGACY_IMAGE_TEXT_QA}/${path}`).sort();
+      if (JSON.stringify(files) === JSON.stringify(expected) && !hasIncoming(files, (path) => path.startsWith(`${LEGACY_IMAGE_TEXT_QA}/`))) {
+        const fingerprints = await Promise.all(files.map(async (path) => ({ path, sha256: await this.workspaceArchiveDigest(path) })));
+        if (fingerprints.every(({ path, sha256 }) => LEGACY_IMAGE_TEXT_QA_HASHES[path.slice(LEGACY_IMAGE_TEXT_QA.length + 1)] === sha256)) {
+          const parent = LEGACY_IMAGE_TEXT_QA.slice(0, LEGACY_IMAGE_TEXT_QA.lastIndexOf("/"));
+          const listing = await adapter.list(parent);
+          const path = !listing.files.length && listing.folders.length === 1 ? parent : LEGACY_IMAGE_TEXT_QA;
+          plan.archive.push({ path, folder: true, files: fingerprints });
+        }
+      }
+    }
+    return plan;
+  }
+
+  private hasUnsavedWorkspaceEdit(path: string, diskContent: string): boolean {
+    return this.app.workspace.getLeavesOfType("markdown").some((leaf) => leaf.view instanceof MarkdownView
+      && leaf.view.file?.path === path && leaf.view.editor.getValue() !== diskContent);
+  }
+
+  private async verifyWorkspaceArchive(group: WorkspaceResetArchive): Promise<void> {
+    const current = group.folder ? await this.workspaceArchiveFiles(group.path) : [group.path];
+    for (const path of current.filter((name) => name.endsWith(".md"))) {
+      if (this.hasUnsavedWorkspaceEdit(path, await this.app.vault.adapter.read(path))) {
+        throw new Error(`${translateKnowGroveText("文件已变化，请重新预览")}: ${path}`);
+      }
+    }
+    const hashes = await Promise.all(current.map(async (path) => ({ path, sha256: await this.workspaceArchiveDigest(path) })));
+    if (JSON.stringify(hashes) !== JSON.stringify(group.files)) {
+      throw new Error(`${translateKnowGroveText("文件已变化，请重新预览")}: ${group.path}`);
+    }
   }
 
   private async collectPluginResetFiles(scopes: ReadonlySet<PluginResetScope>): Promise<PluginResetFileChange[]> {
@@ -2504,7 +2629,11 @@ export default class KnowGrovePlugin extends Plugin {
     else await this.app.vault.adapter.process(path, replace);
   }
 
-  private async resetPluginData(scopes: ReadonlySet<PluginResetScope>, expected: PluginResetCounts): Promise<string> {
+  private async resetPluginData(
+    scopes: ReadonlySet<PluginResetScope>,
+    expected: PluginResetCounts,
+    expectedWorkspace?: WorkspaceCleanupPlan,
+  ): Promise<string> {
     if (!scopes.size || [...scopes].some((scope) => !PLUGIN_RESET_SCOPES.includes(scope))) {
       throw new Error(translateKnowGroveText("选择重置范围"));
     }
@@ -2515,24 +2644,34 @@ export default class KnowGrovePlugin extends Plugin {
     this.pluginResetRunning = true;
     let backup = "";
     const changedFiles: PluginResetFileChange[] = [];
+    const moved: Array<{ source: string; destination: string }> = [];
+    const adapter = this.app.vault.adapter;
     try {
       const files = await this.collectPluginResetFiles(scopes);
-      const counts = this.pluginResetCounts(files);
+      const workspace = scopes.has("workspace-cleanup") ? await this.collectWorkspaceCleanup() : undefined;
+      if (workspace && JSON.stringify(workspace) !== JSON.stringify(expectedWorkspace)) {
+        throw new Error(translateKnowGroveText("记录已变化。请关闭窗口并重新预览。"));
+      }
+      const counts = this.pluginResetCounts(files, workspace);
       if ([...scopes].some((scope) => counts[scope] !== expected[scope])) {
         throw new Error(translateKnowGroveText("记录已变化。请关闭窗口并重新预览。"));
       }
       const previousData = this.pluginResetSnapshot(scopes);
       const folder = normalizePath(`${this.app.vault.configDir}/plugins/${this.manifest.id}/reset-backups`);
       const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-      backup = `${folder}/${timestamp}-${crypto.randomUUID()}.json`;
+      const id = `${timestamp}-${crypto.randomUUID()}`;
+      backup = `${folder}/${id}.json`;
+      const trashPath = `.trash/KnowGrove-reset-${id}`;
+      const archives = workspace?.archive.map((group) => ({ group, destination: `${trashPath}/${group.path}` })) ?? [];
+      files.push(...workspace?.updates ?? []);
       await this.ensureAdapterFolder(folder.split("/"));
-      const adapter = this.app.vault.adapter;
       const payload = `${JSON.stringify({
         version: 1,
         createdAt: timestamp,
         scopes: [...scopes],
         data: JSON.parse(previousData) as unknown,
         files: files.map(({ path, before }) => ({ path, content: before })),
+        ...(archives.length ? { archives } : {}),
       }, null, 2)}\n`;
       await adapter.write(backup, payload);
       if (await adapter.read(backup) !== payload) throw new Error(translateKnowGroveText("重置备份校验失败"));
@@ -2543,6 +2682,18 @@ export default class KnowGrovePlugin extends Plugin {
       }
       if (this.pluginResetSnapshot(scopes) !== previousData || this.attachmentCleanupManager?.isHistoryResetBusy() || this.aiRunState.running) {
         throw new Error(translateKnowGroveText("记录已变化。请关闭窗口并重新预览。"));
+      }
+      for (const { group, destination } of archives) {
+        await this.ensureAdapterFolder(destination.split("/").slice(0, -1));
+        await this.verifyWorkspaceArchive(group);
+        if (await adapter.exists(destination)) throw new Error(destination);
+        await adapter.rename(group.path, destination);
+        moved.push({ source: group.path, destination });
+        await this.verifyWorkspaceArchive({
+          path: destination,
+          folder: group.folder,
+          files: group.files.map((file) => ({ ...file, path: destination + file.path.slice(group.path.length) })),
+        });
       }
 
       const previousSettings = this.settings;
@@ -2570,6 +2721,14 @@ export default class KnowGrovePlugin extends Plugin {
         throw error;
       }
     } catch (error) {
+      for (const { source, destination } of moved.reverse()) {
+        try {
+          if (await adapter.exists(source)) throw new Error(source);
+          await adapter.rename(destination, source);
+        } catch (rollbackError) {
+          console.error("KnowGrove: workspace archive rollback failed", rollbackError);
+        }
+      }
       for (const file of changedFiles.reverse()) {
         await this.replacePluginResetFile(file.path, file.after, file.before)
           .catch((rollbackError: unknown) => console.error("KnowGrove: reset file rollback failed", rollbackError));

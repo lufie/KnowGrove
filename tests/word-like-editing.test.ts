@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createDefaultSettings } from "../src/types";
 import {
+  cjkPreviewStrongRanges,
   findFencedCodeBlockRanges,
   findMarkdownTableRanges,
   isStandaloneMediaBlock,
@@ -20,6 +21,24 @@ function applyEdit(content: string, edit: WordLikeEdit | null): string {
 
 test("word-like live editing is enabled by default", () => {
   assert.equal(createDefaultSettings().enableWordLikeEditing, true);
+});
+
+test("repairs punctuation before a strong closing marker followed by Chinese text", () => {
+  const line = "- **定义**：**BIS（国际清算银行）**被称为央行。**黄金掉期（Gold Swap）**是交易，使用**美元作抵押**。";
+  assert.deepEqual(cjkPreviewStrongRanges(line).map(({ from, to }) => line.slice(from, to)),
+    ["定义", "BIS（国际清算银行）", "黄金掉期（Gold Swap）", "美元作抵押"]);
+});
+
+test("leaves standard, escaped, code, and ambiguous strong syntax to the native preview", () => {
+  for (const line of [
+    "**银行（BIS）** 被称为央行",
+    "`**银行（BIS）**被称为央行`",
+    "\\**银行（BIS）**被称为央行",
+    "**银行（BIS）**被称为央行；**未闭合",
+    "**银行（BIS）**被称为央行；**含 *斜体* 的文本**",
+  ]) {
+    assert.deepEqual(cjkPreviewStrongRanges(line), []);
+  }
 });
 
 test("recognizes Obsidian and Markdown images as standalone media blocks", () => {

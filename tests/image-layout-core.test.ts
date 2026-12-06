@@ -6,6 +6,7 @@ import {
   clampResize,
   findImageOccurrence,
   frontmatterEndOffset,
+  imageTableCellBounds,
   isOffsetInsideFencedCode,
   parseImageOccurrences,
   updateImageSyntax,
@@ -28,6 +29,42 @@ test("finds the operated occurrence when the same filename appears more than onc
   const occurrence = findImageOccurrence(content, secondHint, "assets/demo.png");
   assert.ok(occurrence);
   assert.equal(occurrence.from, content.lastIndexOf("![["));
+});
+
+test("an adjacent duplicate embed uses its own saved dimensions", () => {
+  const first = "![[assets/demo.png|245x120]]";
+  const second = "![[assets/demo.png|170x80]]";
+  const occurrence = findImageOccurrence(first + second, first.length, "assets/demo.png");
+
+  assert.ok(occurrence);
+  assert.equal(occurrence.raw, second);
+  assert.equal(occurrence.width, 170);
+  assert.equal(updateImageSyntax(occurrence, { width: 190, height: 90 }), "![[assets/demo.png|190x90]]");
+});
+
+test("resizes escaped wiki and Markdown image links without splitting their table cells", () => {
+  const row = String.raw`| label | ![[a.png\|320x200]] | ![chart\|240](b.png) |`;
+  const [wiki, markdown] = parseImageOccurrences(row);
+  assert.ok(wiki && markdown);
+  assert.equal(wiki.target, "a.png");
+  assert.equal(wiki.width, 320);
+  assert.equal(markdown.width, 240);
+  assert.equal(updateImageSyntax(wiki, { width: 300, height: 180 }), String.raw`![[a.png\|300x180]]`);
+  assert.equal(updateImageSyntax(markdown, { width: 210 }), String.raw`![chart\|210](b.png)`);
+  const bounds = imageTableCellBounds(row, 2);
+  assert.ok(bounds);
+  assert.equal(row.slice(bounds.from, bounds.to).trim(), markdown.raw);
+});
+
+test("adding a first size in a table cell escapes the separator", () => {
+  const [image] = parseImageOccurrences("label | ![[a.png]]");
+  assert.ok(image);
+  assert.equal(updateImageSyntax({ ...image, tableCell: true }, { width: 280 }), String.raw`![[a.png\|280]]`);
+});
+
+test("an unmatched image target does not select a neighboring image", () => {
+  const text = "![[body.png|340x250]]\n\n| ![[cell.png]] |";
+  assert.equal(findImageOccurrence(text, text.indexOf("| !"), "unsupported.svg"), null);
 });
 
 test("alignment metadata never mutates the image target fragment", () => {
