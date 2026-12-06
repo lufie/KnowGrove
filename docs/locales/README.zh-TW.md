@@ -4,6 +4,8 @@
 
 言續是一套本機優先的 Obsidian 知識工作流程，適合「收集速度快於整理速度」的使用者。它保留原始資料、擷取有用結構、把內容連結到主題與證據，再沉澱成可重複使用的成果。
 
+[在 Obsidian 中安裝](https://community.obsidian.md/plugins/knowgrove) · 貼上一個連結就能存成筆記，無須先設定 AI。
+
 目前原始碼版本：`2.9.3`
 
 ## 從資料到成果的一條工作流程
@@ -45,5 +47,11 @@ KnowGrove 會跟隨 Obsidian 的介面語言。切換語言不會翻譯或修改
 1. 首次啟用後，在閱讀列表貼上連結並儲存，無須先設定 AI。
 2. 從儲存結果開啟筆記，之後也能從左側的言續找回。
 3. 需要摘要或轉成文字時，再依提示連接服務或安裝元件。升級會保留原有設定與入口。
+
+## 參與開源開發
+
+- 如果言續對你有幫助，歡迎到 [GitHub 專案頁面](https://github.com/lufie/KnowGrove) 按個 Star。想推薦給朋友，也可以直接分享 [Obsidian 安裝頁面](https://community.obsidian.md/plugins/knowgrove)。
+- 遇到問題或有改進建議？歡迎在 [GitHub Issues](https://github.com/lufie/KnowGrove/issues) 說說你原本想做什麼。回報問題時，附上重現步驟會很有幫助。
+- 想做自己的版本，可以 [Fork 外掛的原始碼](https://github.com/lufie/KnowGrove/fork)。在本機修改後，也歡迎提交 Pull Request，把翻譯、修正或新功能分享回來。[開發說明](https://github.com/lufie/KnowGrove#development)
 
 更多資料請參閱 [隱私政策](../../PRIVACY.md)、[安全說明](../../SECURITY.md) 與 [MIT 授權](../../LICENSE)。

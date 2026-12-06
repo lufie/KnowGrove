@@ -4,6 +4,8 @@
 
 KnowGrove は、収集した資料を整理しきれない人のための、ローカルファーストな Obsidian ナレッジワークフローです。原資料を Vault に保ち、構造を抽出し、トピックや根拠へ結び付け、再利用できる成果へ変えます。
 
+[Obsidian にインストール](https://community.obsidian.md/plugins/knowgrove) · リンクを貼り付ければノートとして保存できます。AI の設定は不要です。
+
 現在のソースバージョン：`2.9.3`
 
 ## 資料から成果までを一つの流れで
@@ -41,5 +43,11 @@ Obsidian の **設定 → コミュニティプラグイン → 閲覧** で Kno
 手動の場合は、最新の GitHub Release から `main.js`、`manifest.json`、`styles.css` をダウンロードし、`<vault>/.obsidian/plugins/knowgrove/` に配置して Obsidian を再読み込みします。他のユーザーの `data.json` はコピーしないでください。
 
 初回はリーディングリストにリンクを貼り付けて保存します。保存直後にノートを開いたり、左側の KnowGrove から見つけたりできます。要約や文字起こしを使うときに必要な設定が表示されます。
+
+## 開発に参加する
+
+- KnowGrove が役に立ったら、[GitHub のリポジトリ](https://github.com/lufie/KnowGrove)に Star を付けていただけるとうれしいです。ほかの方に紹介する際は、[Obsidian のインストールページ](https://community.obsidian.md/plugins/knowgrove)を共有できます。
+- 改善のアイデアや不具合は [GitHub Issues](https://github.com/lufie/KnowGrove/issues) にお寄せください。不具合の場合は、何をしようとしたか、どんな手順で再現するかを書いていただけると助かります。
+- [プラグインをフォーク](https://github.com/lufie/KnowGrove/fork)して、自分用の機能を加えることもできます。翻訳や修正、新機能を共有したい方は、ローカルで動作を確認してプルリクエストをお送りください。[開発手順](https://github.com/lufie/KnowGrove#development)
 
 詳しくは [プライバシー](../../PRIVACY.md)、[セキュリティ](../../SECURITY.md)、[MIT ライセンス](../../LICENSE)をご覧ください。

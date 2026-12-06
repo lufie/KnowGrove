@@ -4,6 +4,8 @@
 
 KnowGrove는 수집 속도가 정리 속도보다 빠른 사용자를 위한 로컬 우선 Obsidian 지식 워크플로입니다. 원본 자료를 Vault에 보존하고 구조를 추출해 주제와 근거로 연결한 뒤 재사용 가능한 결과물로 만듭니다.
 
+[Obsidian에 설치](https://community.obsidian.md/plugins/knowgrove) · 링크를 붙여넣으면 노트로 저장할 수 있습니다. AI를 미리 설정할 필요는 없습니다.
+
 현재 소스 버전: `2.9.3`
 
 ## 자료에서 결과물까지 하나의 흐름으로
@@ -41,5 +43,11 @@ Obsidian **설정 → 커뮤니티 플러그인 → 탐색**에서 KnowGrove를 
 수동 설치는 최신 GitHub Release의 `main.js`, `manifest.json`, `styles.css`를 `<vault>/.obsidian/plugins/knowgrove/`에 복사한 뒤 Obsidian을 다시 불러옵니다. 다른 사용자의 `data.json`을 복사하지 마세요.
 
 처음 사용할 때 읽기 목록에 링크를 붙여넣고 저장하세요. 저장 직후 노트를 열거나 나중에 왼쪽의 KnowGrove에서 다시 찾을 수 있습니다. 요약이나 텍스트 변환을 선택하면 필요한 설정이 표시됩니다.
+
+## 개발에 참여하기
+
+- KnowGrove가 도움이 되었다면 [GitHub 저장소](https://github.com/lufie/KnowGrove)에 Star를 남겨 주세요. 다른 분에게 추천할 때는 [Obsidian 설치 페이지](https://community.obsidian.md/plugins/knowgrove)를 공유할 수 있습니다.
+- 개선 아이디어나 버그가 있다면 [GitHub Issues](https://github.com/lufie/KnowGrove/issues)에 알려 주세요. 버그를 신고할 때는 하려던 작업과 문제를 재현하는 방법을 적어 주시면 도움이 됩니다.
+- [플러그인을 포크](https://github.com/lufie/KnowGrove/fork)해 나만의 버전을 만들 수 있습니다. 번역, 수정 사항이나 새 기능을 공유하려면 로컬에서 테스트한 뒤 풀 리퀘스트를 보내 주세요. [개발 안내](https://github.com/lufie/KnowGrove#development)
 
 [개인정보 보호](../../PRIVACY.md), [보안](../../SECURITY.md), [MIT 라이선스](../../LICENSE)를 확인하세요.

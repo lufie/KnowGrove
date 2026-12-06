@@ -4,6 +4,8 @@
 
 KnowGrove es un flujo de conocimiento local para quienes recopilan más rápido de lo que pueden organizar. Conserva las fuentes en el vault de Obsidian, extrae su estructura, las conecta con temas y evidencias y las convierte en resultados reutilizables.
 
+[Instalar en Obsidian](https://community.obsidian.md/plugins/knowgrove) · Pega un enlace para guardarlo como nota. No necesitas configurar la IA.
+
 Versión actual del código fuente: `2.9.3`
 
 ## Un flujo desde la fuente hasta el resultado
@@ -41,5 +43,11 @@ Busca e instala KnowGrove en **Ajustes → Complementos de la comunidad → Expl
 Para instalarlo manualmente, descarga `main.js`, `manifest.json` y `styles.css` de la última versión de GitHub, cópialos en `<vault>/.obsidian/plugins/knowgrove/`, recarga Obsidian y activa KnowGrove. No copies el `data.json` de otra persona.
 
 Al iniciar por primera vez, pega un enlace en la lista de lectura y guárdalo. Abre la nota desde la confirmación o vuelve a ella desde KnowGrove en la barra lateral izquierda. La configuración de IA y transcripción aparece cuando usas esas funciones.
+
+## Cómo contribuir
+
+- Si KnowGrove te resulta útil, puedes darle una estrella en [GitHub](https://github.com/lufie/KnowGrove). Para recomendárselo a otra persona, comparte la [página de instalación de Obsidian](https://community.obsidian.md/plugins/knowgrove).
+- ¿Tienes una sugerencia o has encontrado un fallo? Cuéntanos qué intentabas hacer en [GitHub Issues](https://github.com/lufie/KnowGrove/issues). Si puedes reproducir el fallo, incluye los pasos.
+- Puedes crear tu propia versión a partir de un [fork del complemento](https://github.com/lufie/KnowGrove/fork). Si quieres aportar una traducción, una corrección o una función nueva, prueba los cambios en local y abre una pull request. [Guía de desarrollo](https://github.com/lufie/KnowGrove#development)
 
 Consulta [Privacidad](../../PRIVACY.md), [Seguridad](../../SECURITY.md) y la [licencia MIT](../../LICENSE).

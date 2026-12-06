@@ -4,6 +4,8 @@
 
 言续是一套本地优先的 Obsidian 知识工作流，面向“收集速度快于整理速度”的用户。它保留原始资料，提取有用结构，把内容连接到主题与证据，再沉淀成可复用的成果。
 
+[在 Obsidian 中安装](https://community.obsidian.md/plugins/knowgrove) · 粘贴一条链接就能存成笔记，无需先配置 AI。
+
 当前源码版本：`2.9.3`
 
 完整逐字稿会在保留原词、数字和术语的前提下补全标点与自然段，并保留可校验的折叠原稿备份。旧笔记可运行“修复当前逐字稿标点”，只处理逐字稿，不改摘要、正文或时间轴；需当前选择的 AI 服务可用。
@@ -76,6 +78,12 @@ pnpm check
 pnpm test
 pnpm build
 ```
+
+## 参与开源
+
+- 如果言续对你有帮助，欢迎到 [GitHub 项目页](https://github.com/lufie/KnowGrove) 点个 Star。想推荐给朋友，可以直接分享 [Obsidian 安装页](https://community.obsidian.md/plugins/knowgrove)。
+- 遇到问题，或有哪个步骤用起来不顺手？欢迎在 [GitHub Issues](https://github.com/lufie/KnowGrove/issues) 说说你当时想做什么。如果能附上复现步骤就更好了。
+- 想做自己的版本，可以 [Fork 插件源码](https://github.com/lufie/KnowGrove/fork)。本地改好后，也欢迎提交 Pull Request，把翻译、修复或新功能贡献回来。[开发说明](https://github.com/lufie/KnowGrove#development)
 
 ## 许可证
 
