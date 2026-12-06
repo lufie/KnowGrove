@@ -87,6 +87,7 @@ export class KnowGroveSettingTab extends PluginSettingTab {
         "属性管理", "知识工作台", "主题列表", "附件清理", "录音", "内容解析", "增强功能", "重置",
         "用 AI 总结资料", "稍后阅读", "给笔记分类", "用资料写文章和报告", "编辑笔记和整理附件",
         "未读", "已读", "图片转文字", "评论",
+        "GitHub", "Star", "参与开源", "反馈问题或建议", "参与开发", "复制安装链接",
       ].flatMap((term) => {
         const localized = translateKnowGroveText(term);
         return localized === term ? [term] : [term, localized];
@@ -180,7 +181,44 @@ export class KnowGroveSettingTab extends PluginSettingTab {
         .onClick(() => void this.plugin.openPluginReset(() => {
           if (containerEl.isConnected) this.renderContent(containerEl);
         })));
+    this.renderCommunityFooter(containerEl);
     localizeKnowGroveElement(containerEl);
+  }
+
+  private renderCommunityFooter(containerEl: HTMLElement): void {
+    const repository = "https://github.com/lufie/KnowGrove";
+    const installPage = "https://community.obsidian.md/plugins/knowgrove";
+    const footer = containerEl.createEl("footer", { cls: "knowgrove-community-footer" });
+    new Setting(footer).setName("参与开源").setHeading();
+    footer.createEl("p", {
+      cls: "setting-item-description",
+      text: translateKnowGroveText("如果言续对你有帮助，欢迎在 GitHub 上点个 Star。"),
+    });
+    const actions = footer.createDiv("knowgrove-community-actions");
+    const external = { target: "_blank", rel: "noopener noreferrer" };
+    for (const [label, href] of [
+      ["GitHub 项目", repository],
+      ["反馈问题或建议", `${repository}/issues`],
+      ["参与开发", `${repository}#contribute`],
+    ] as const) {
+      actions.createEl("a", { text: label, href, attr: external });
+    }
+
+    const copy = actions.createEl("button", { text: "复制安装链接", attr: { type: "button" } });
+    copy.onclick = async () => {
+      try {
+        await copy.win.navigator.clipboard.writeText(installPage);
+        new Notice(translateKnowGroveText("已复制安装链接"));
+      } catch {
+        if (!copy.isConnected) return;
+        const hadFocus = copy.ownerDocument.activeElement === copy;
+        const link = actions.createEl("a", {
+          text: translateKnowGroveText("打开安装页面"), href: installPage, attr: external,
+        });
+        copy.replaceWith(link);
+        if (hadFocus) link.focus();
+      }
+    };
   }
 
   private renderSettingsModule(

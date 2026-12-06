@@ -6,7 +6,7 @@ O KnowGrove é um fluxo de conhecimento local para quem coleta mais rápido do q
 
 [Instalar no Obsidian](https://community.obsidian.md/plugins/knowgrove) · Cole um link para salvá-lo como nota. Não é preciso configurar a IA.
 
-Versão atual do código-fonte: `2.9.3`
+Versão atual do código-fonte: `2.9.4`
 
 ## Um fluxo da fonte ao resultado
 

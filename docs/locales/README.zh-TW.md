@@ -6,7 +6,7 @@
 
 [在 Obsidian 中安裝](https://community.obsidian.md/plugins/knowgrove) · 貼上一個連結就能存成筆記，無須先設定 AI。
 
-目前原始碼版本：`2.9.3`
+目前原始碼版本：`2.9.4`
 
 ## 從資料到成果的一條工作流程
 

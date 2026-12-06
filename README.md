@@ -8,7 +8,7 @@ KnowGrove (言续 in Chinese) is a local-first knowledge workflow for people who
 
 [Install in Obsidian](https://community.obsidian.md/plugins/knowgrove) · Paste a link to save it as a note. No AI setup needed.
 
-Current source version: `2.9.3`. Obsidian community updates follow the matching GitHub release.
+Current source version: `2.9.4`. Obsidian community updates follow the matching GitHub release.
 
 ## One workflow from source to output
 
