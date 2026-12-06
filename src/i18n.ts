@@ -706,6 +706,7 @@ const LOCAL_OVERRIDES: Partial<Record<KnowGroveLocale, Record<string, string>>> 
     "打开原文": "開啟原文", "暂不处理": "暫不處理", "移入回收站": "移至回收筒", "全选": "全選",
   },
   ja: {
+    "言续设置": "KnowGrove の設定",
     "导入失败：{reason}": "取り込みに失敗しました：{reason}",
     "没有可导入的音视频文件。支持格式：{formats}": "取り込める音声・動画ファイルがありません。対応形式：{formats}",
     "{name} 当前不可用": "現在 {name} は利用できません",
@@ -861,6 +862,7 @@ const LOCAL_OVERRIDES: Partial<Record<KnowGroveLocale, Record<string, string>>> 
     "打开原文": "元のノートを開く", "暂不处理": "後で", "移入回收站": "ゴミ箱へ移動", "全选": "すべて選択",
   },
   ko: {
+    "言续设置": "KnowGrove 설정",
     "导入失败：{reason}": "가져오기 실패: {reason}",
     "没有可导入的音视频文件。支持格式：{formats}": "가져올 오디오 또는 동영상 파일이 없습니다. 지원 형식: {formats}",
     "{name} 当前不可用": "현재 {name}을(를) 사용할 수 없습니다",
@@ -1015,6 +1017,7 @@ const LOCAL_OVERRIDES: Partial<Record<KnowGroveLocale, Record<string, string>>> 
     "保存评论": "댓글 저장", "保存修改": "변경 사항 저장", "打开原文": "원본 노트 열기", "暂不处理": "나중에", "移入回收站": "휴지통으로 이동", "全选": "모두 선택",
   },
   de: {
+    "言续设置": "KnowGrove-Einstellungen",
     "导入失败：{reason}": "Import fehlgeschlagen: {reason}",
     "没有可导入的音视频文件。支持格式：{formats}": "Keine Audio- oder Videodateien für den Import. Unterstützte Formate: {formats}",
     "{name} 当前不可用": "{name} ist momentan nicht verfügbar",
@@ -1169,6 +1172,7 @@ const LOCAL_OVERRIDES: Partial<Record<KnowGroveLocale, Record<string, string>>> 
     "保存评论": "Kommentar speichern", "保存修改": "Änderungen speichern", "打开原文": "Quellnotiz öffnen", "暂不处理": "Nicht jetzt", "移入回收站": "In Papierkorb verschieben", "全选": "Alle auswählen",
   },
   fr: {
+    "言续设置": "Réglages de KnowGrove",
     "导入失败：{reason}": "Échec de l’importation : {reason}",
     "没有可导入的音视频文件。支持格式：{formats}": "Aucun fichier audio ou vidéo à importer. Formats pris en charge : {formats}",
     "{name} 当前不可用": "{name} est actuellement indisponible",
@@ -1323,6 +1327,7 @@ const LOCAL_OVERRIDES: Partial<Record<KnowGroveLocale, Record<string, string>>> 
     "保存评论": "Enregistrer le commentaire", "保存修改": "Enregistrer", "打开原文": "Ouvrir la note source", "暂不处理": "Plus tard", "移入回收站": "Mettre à la corbeille", "全选": "Tout sélectionner",
   },
   es: {
+    "言续设置": "Ajustes de KnowGrove",
     "导入失败：{reason}": "No se pudo importar: {reason}",
     "没有可导入的音视频文件。支持格式：{formats}": "No hay archivos de audio o vídeo para importar. Formatos compatibles: {formats}",
     "{name} 当前不可用": "{name} no está disponible en este momento",
@@ -1477,6 +1482,7 @@ const LOCAL_OVERRIDES: Partial<Record<KnowGroveLocale, Record<string, string>>> 
     "保存评论": "Guardar comentario", "保存修改": "Guardar cambios", "打开原文": "Abrir nota original", "暂不处理": "Ahora no", "移入回收站": "Mover a la papelera", "全选": "Seleccionar todo",
   },
   "pt-BR": {
+    "言续设置": "Configurações do KnowGrove",
     "导入失败：{reason}": "Falha na importação: {reason}",
     "没有可导入的音视频文件。支持格式：{formats}": "Não há arquivos de áudio ou vídeo para importar. Formatos compatíveis: {formats}",
     "{name} 当前不可用": "{name} está indisponível no momento",
@@ -1631,6 +1637,7 @@ const LOCAL_OVERRIDES: Partial<Record<KnowGroveLocale, Record<string, string>>> 
     "保存评论": "Salvar comentário", "保存修改": "Salvar alterações", "打开原文": "Abrir nota original", "暂不处理": "Agora não", "移入回收站": "Mover para a lixeira", "全选": "Selecionar tudo",
   },
   ru: {
+    "言续设置": "Настройки KnowGrove",
     "导入失败：{reason}": "Не удалось импортировать: {reason}",
     "没有可导入的音视频文件。支持格式：{formats}": "Нет аудио- или видеофайлов для импорта. Поддерживаемые форматы: {formats}",
     "{name} 当前不可用": "Сейчас недоступно: {name}",
