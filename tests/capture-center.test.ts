@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   batchCaptureFileStem,
+  savedLinkFileStem,
   buildBatchLinkNote,
+  buildSavedReadingLink,
   buildDesktopRecordingNote,
   buildLocalMediaImportNote,
   extractBatchCaptureUrls,
@@ -18,6 +20,39 @@ import {
   recordingStreamCopyExtension,
   type DesktopRecordingManifest,
 } from "../src/capture-center-core";
+
+import { detectLinkNoteCandidate, isSavedReadingLink, savedReadingLinkMatches } from "../src/browser-capture-core";
+
+test("saving a reading link preserves the full source for reopening and explicit processing", () => {
+  const url = "https://example.com/post?part=1#section";
+  const stored = buildSavedReadingLink(url);
+  assert.equal(isSavedReadingLink(stored), true);
+  assert.equal(savedReadingLinkMatches(stored, url), true);
+  assert.equal(savedReadingLinkMatches(stored, "https://example.com/post"), false);
+  assert.equal(savedReadingLinkMatches(stored.replace(JSON.stringify(url), url), url), true);
+  assert.equal(detectLinkNoteCandidate(stored)?.url, url);
+  assert.equal(isSavedReadingLink(buildBatchLinkNote(url, "Example", new Date())), false);
+});
+
+test("explicit summaries use the exact saved URL and protect the reader's edits", () => {
+  for (const url of [
+    "https://en.wikipedia.org/wiki/Closure_(computer_programming)",
+    "https://example.org/article?token=" + "x".repeat(1600),
+  ]) {
+    const saved = buildSavedReadingLink(url);
+    assert.doesNotMatch(saved, /<!--/);
+    assert.equal(detectLinkNoteCandidate(saved)?.url, url);
+    assert.equal(detectLinkNoteCandidate(saved + "My own annotation."), null);
+    assert.equal(detectLinkNoteCandidate(saved.replace(url + "\n", "https://example.org/other\n")), null);
+  }
+});
+
+test("saved links use a repeatable local name and keep URL segments inside the chosen folder", () => {
+  assert.equal(savedLinkFileStem(new URL("https://www.example.org/")), "example.org");
+  assert.equal(savedLinkFileStem(new URL("https://example.org/article/%E6%8A%A5%E5%91%8A/")), "example.org - 报告");
+  assert.equal(savedLinkFileStem(new URL("https://example.org/%2F..%2Ftext%3Fsummary")), "example.org - .. text summary");
+  assert.equal(savedLinkFileStem(new URL("https://example.org/50%")), "example.org - 50%");
+});
 
 test("batch capture extracts valid unique links from single, multiline, and mixed text", () => {
   assert.deepEqual(extractBatchCaptureUrls("https://example.com/a"), ["https://example.com/a"]);

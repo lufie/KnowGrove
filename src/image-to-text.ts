@@ -152,12 +152,9 @@ export class ImageToTextService {
 
   async createExecutionPlan(): Promise<AIImageExecutionPlan> {
     const settings = { ...this.plugin.settings.aiProperties };
+    const key = this.plugin.getAISecret(settings.provider);
     const availability = await this.plugin.getAIProviders();
-    return createAIImageExecutionPlan(
-      settings,
-      availability,
-      this.plugin.getAISecret(settings.provider),
-    );
+    return createAIImageExecutionPlan(settings, availability, key);
   }
 
   supportsExecutionPlan(plan: AIImageExecutionPlan): boolean {

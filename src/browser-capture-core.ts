@@ -951,7 +951,7 @@ export function formatYtDlpCaptureError(stderr: string, url: string): string {
     ?? cleaned[cleaned.length - 1]
     ?? "视频音频下载失败";
   if (isBilibiliCaptureUrl(url) && /(?:HTTP Error\s*)?412|Precondition Failed/i.test(stderr)) {
-    return "Bilibili 拒绝了当前下载组件的请求（HTTP 412）。KnowGrove 已使用浏览器请求头重试；请在设置 → Read It Later → 自动整理组件配置中点击“自动配置”更新组件后重试。";
+    return "Bilibili 拒绝了当前下载组件的请求（HTTP 412）。KnowGrove 已使用浏览器请求头重试；请在设置 → 稍后阅读 → 自动整理组件配置中点击“自动配置”更新组件后重试。";
   }
   if (/(?:HTTP Error\s*)?(?:401|403|429)|cookies-from-browser|fresh cookies|Sign in to confirm|login required|Cloudflare|Cookies \(not necessarily logged in\) are needed/i.test(stderr)) {
     return "该平台需要登录授权后方可解析。请在 KnowGrove 设置 → 平台登录授权中完成一次登录授权（仅需一次，后续全自动复用）。";
@@ -968,6 +968,15 @@ export function stripCaptureFrontmatter(markdown: string): string {
 }
 
 export const CAPTURE_NOTE_MARKER = "<!-- knowgrove:capture-note v=1 -->";
+export const READING_LINK_METHOD = "言续稍后阅读";
+
+export function isSavedReadingLink(markdown: string): boolean {
+  return frontmatterScalar(markdown, ["收藏方式"]) === READING_LINK_METHOD;
+}
+
+export function savedReadingLinkMatches(markdown: string, url: string): boolean {
+  return isSavedReadingLink(markdown) && frontmatterScalar(markdown, ["来源链接"]) === url;
+}
 
 export function isManagedCaptureMarkdown(markdown: string): boolean {
   return markdown.includes(CAPTURE_NOTE_MARKER)
@@ -1012,6 +1021,11 @@ export function detectLinkNoteCandidate(markdown: string, fallbackTitle = ""): L
   if (/^状态:\s*["']?(?:已完成|已沉淀)["']?\s*$/mi.test(markdown)
     || /KnowGrove采集状态:\s*["']?(?:处理中|已完成)["']?/i.test(markdown)) return null;
   const body = stripCaptureFrontmatter(markdown);
+  if (isSavedReadingLink(markdown)) {
+    const url = frontmatterScalar(markdown, ["来源链接"]);
+    if (body.trim() !== url || !/^https?:\/\//i.test(url)) return null;
+    return { url, title: normalizedLinkNoteTitle(fallbackTitle, url) };
+  }
   const urls = Array.from(body.matchAll(/https?:\/\/[^\s<>()\]]+/gi))
     .map((match) => match[0].replace(/[.,;:!?，。；：！？）】》]+$/g, ""));
   const uniqueUrls = Array.from(new Set(urls));

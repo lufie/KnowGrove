@@ -52,6 +52,69 @@
   background: transparent;
 }
 
+.knowgrove-save-links {
+  display: grid;
+  gap: var(--size-4-2);
+  margin: 0 0 var(--size-4-4);
+}
+
+.knowgrove-save-heading,
+.knowgrove-saved-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.knowgrove-save-heading {
+  justify-content: space-between;
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+
+.knowgrove-save-input {
+  width: 100%;
+  min-height: 56px;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.knowgrove-save-feedback {
+  display: grid;
+  gap: var(--size-4-2);
+  overflow-wrap: anywhere;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.knowgrove-save-feedback:empty {
+  display: none;
+}
+
+.knowgrove-saved-link {
+  padding: var(--size-4-2);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+}
+
+.knowgrove-saved-actions {
+  flex-wrap: wrap;
+  margin-top: var(--size-4-2);
+}
+
+.knowgrove-save-error {
+  color: var(--text-error);
+}
+
+.knowgrove-categories.knowgrove-home-filters {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.knowgrove-view .knowgrove-home-filters button.knowgrove-category {
+  width: auto;
+  flex: 1 1 auto;
+}
+
 .knowgrove-header {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 30px;

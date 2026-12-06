@@ -6,7 +6,7 @@
 
 KnowGrove (言续 in Chinese) is a local-first knowledge workflow for people who collect more than they can organize. It keeps the original material in your Obsidian vault, helps extract useful structure, connects it to topics and evidence, and turns it into work you can reuse.
 
-Current source version: `2.9.2`. Obsidian community updates follow the matching GitHub release.
+Current source version: `2.9.3`. Obsidian community updates follow the matching GitHub release.
 
 ## One workflow from source to output
 
@@ -20,8 +20,8 @@ Your vault remains the source of truth. KnowGrove has no client telemetry; AI wo
 
 - **Read it later:** collect notes in one inbox, switch between unread and read, and optionally mark a note as read when you reach the end.
 - **Browser and mobile capture:** send articles, videos, links, and lightweight voice notes to your vault.
-- **Mac link capture and recording:** use separate ribbon actions to save one or many links as individual notes, record audio into crash-recoverable local segments, or drop existing local audio and video files into the recorder workspace for background transcription and processing; every saved result includes a direct note shortcut.
-- **Open external Markdown on Mac:** enabled by default with a configurable vault import folder. On first enable, KnowGrove installs its Mac opener in the background, attempts the `.md` and `.markdown` association, and verifies the result without delaying plugin startup. If macOS requires confirmation, one localized action opens the exact Finder flow. Later user-selected defaults are never silently reclaimed. External sources move to Trash only after the vault copy is verified; vault files are never removed by this setting.
+- **Mac link capture and recording:** save one or many links as individual notes, record audio into crash-recoverable local segments, or drop existing local audio and video files into the recorder workspace for background transcription and processing; every saved result includes a direct note shortcut.
+- **Open external Markdown on Mac:** optional for new installations, with a configurable vault import folder. When the opener is enabled, KnowGrove installs its Mac opener in the background, attempts the `.md` and `.markdown` association, and verifies the result without delaying plugin startup. If macOS requires confirmation, one localized action opens the exact Finder flow. Later user-selected defaults are never silently reclaimed. External sources move to Trash only after the vault copy is verified; vault files are never removed by this setting.
 - **Content processing:** preserve article images, prefer video subtitles, and fall back to local audio transcription when subtitles are unavailable. Audio and video transcripts keep the language actually spoken, while generated summaries and analysis follow the local system language.
 - **Readable full transcripts:** restore missing punctuation and natural paragraphs with strict original-word verification and a folded original-text backup. Use **Repair current transcript punctuation** for an existing note; other sections and concurrent edits remain protected. A working selected AI provider is required.
 - Recording, local audio/video imports, standalone media links, saved-raw retries and newly collected web-page embedded media share the same automatic readability stage. Ordinary article prose is not rewritten; legacy unmarked embedded items require recapture rather than guessed editing.
@@ -50,7 +50,7 @@ KnowGrove is available in the Obsidian community directory:
 
 1. Open **Settings → Community plugins** in Obsidian.
 2. Select **Browse**, search for **KnowGrove**, and choose **Install**.
-3. Enable KnowGrove and confirm the inbox folder in its settings.
+3. Enable KnowGrove. On first use, the reading list opens so you can save a link.
 
 ### Manual installation
 
@@ -61,12 +61,13 @@ KnowGrove is available in the Obsidian community directory:
 
 Never copy another user's `data.json` into your vault.
 
-## First-run setup
+## Save your first link
 
-1. Confirm the **Inbox folder** used by the reading list and capture workflows.
-2. Choose a local CLI or compatible API if you want AI-assisted organization.
-3. Use **Content processing components → Set up automatically** for local article, video, and audio processing.
-4. Open **Capture**, **Reading list**, **Topics**, or **Workspace** from the Obsidian ribbon.
+1. Enable KnowGrove. The reading list opens. Paste a link and save it to your vault.
+2. Open the saved note from the confirmation. To find it again, click **KnowGrove** in the left ribbon.
+3. When you want a summary or transcription, choose that action and follow its setup steps. Saving links works offline without an AI account.
+
+Existing vaults keep their configured tools, folders, and ribbon actions after upgrading.
 
 KnowGrove prefers compatible tools already installed on the computer. Missing signed runtime components can be installed for macOS Apple Silicon, macOS Intel, and Windows x64. Desktop-only processing features are guarded so the plugin can still load on mobile.
 

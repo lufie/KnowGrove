@@ -258,7 +258,10 @@ export interface CommentSelectionDraft {
   to: { line: number; ch: number };
 }
 
+export type HomeLayout = "simple" | "classic";
+
 export interface KnowGroveData {
+  homeLayout: HomeLayout;
   schemaVersion: number;
   uiMigrationVersion: number;
   maintenanceMigrationVersion: number;
@@ -751,6 +754,19 @@ export const DEFAULT_SETTINGS: KnowGroveSettings = {
   },
 };
 
-export function createDefaultSettings(): KnowGroveSettings {
-  return JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as KnowGroveSettings;
+export function resolveHomeLayout(saved: Partial<KnowGroveData> | null): HomeLayout {
+  return !saved || saved.homeLayout === "simple" ? "simple" : "classic";
+}
+
+export function createDefaultSettings(layout: HomeLayout = "classic"): KnowGroveSettings {
+  const settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as KnowGroveSettings;
+  if (layout === "simple") {
+    settings.autoMarkNewNotes = false;
+    settings.aiProperties.autoEnrichNewNotes = false;
+    settings.propertySystem.initializeTrackedNotes = false;
+    settings.browserCapture.autoProcessLinkNotes = false;
+    settings.browserCapture.enabled = false;
+    settings.desktopCapture.externalMarkdownOpenerEnabled = false;
+  }
+  return settings;
 }

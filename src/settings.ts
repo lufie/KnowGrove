@@ -24,7 +24,7 @@ import {
   type KnowGroveRuntimeAudit,
 } from "./runtime-core";
 import type { RuntimeInstallProgress } from "./runtime-manager";
-import { currentKnowGroveLocale, localizeKnowGroveElement } from "./i18n";
+import { currentKnowGroveLocale, localizeKnowGroveElement, translateKnowGroveText } from "./i18n";
 import { normalizeAttachmentExtensions } from "./attachment-cleanup";
 
 import {
@@ -80,12 +80,17 @@ export class KnowGroveSettingTab extends PluginSettingTab {
 
   getSettingDefinitions(): SettingDefinitionItem[] {
     return [{
-      name: "言续设置",
-      desc: "配置大模型、稍后阅读、属性管理、知识工作台与增强功能。",
+      name: translateKnowGroveText("言续设置"),
+      desc: translateKnowGroveText("收藏想读的文章、给笔记分类，或用已有资料写一篇初稿。"),
       aliases: [
         "大模型配置", "模型选择", "Read It Later", "阅读列表", "浏览器剪藏", "手机剪藏",
         "属性管理", "知识工作台", "主题列表", "附件清理", "录音", "内容解析", "增强功能", "重置",
-      ],
+        "用 AI 总结资料", "稍后阅读", "给笔记分类", "用资料写文章和报告", "编辑笔记和整理附件",
+        "未读", "已读", "图片转文字", "评论",
+      ].flatMap((term) => {
+        const localized = translateKnowGroveText(term);
+        return localized === term ? [term] : [term, localized];
+      }),
       render: (setting) => {
         setting.settingEl.empty();
         this.renderContent(setting.settingEl);
@@ -104,60 +109,72 @@ export class KnowGroveSettingTab extends PluginSettingTab {
     containerEl.addClass("knowgrove-settings");
     containerEl.createEl("p", {
       cls: "setting-item-description",
-      text: "按功能完成一次配置，之后让收集、属性整理与知识创作在 Vault 内自动流转。",
+      text: this.plugin.usesSimpleHome()
+        ? "保存链接可直接使用。总结或转文字时会引导你连接所需服务。"
+        : "你可以先收藏文章，读过后给笔记分类，再用积累的资料写出初稿。",
     });
 
-    const aiModule = this.renderSettingsModule(
+    this.renderSettingsModule(
       containerEl,
       "ai",
       "01",
-      "大模型配置",
-      "选择本地 CLI 或 API、模型与连接方式，供属性整理、内容解析和知识创作统一使用。",
+      "用 AI 总结资料",
+      "让 AI 提炼长文的要点。遇到截图时，也可以用支持图片的模型把图中文字写进笔记。",
+      (section) => {
+        this.renderAIProperties(section);
+      },
     );
-    this.renderAIProperties(aiModule);
 
-    const readItLaterModule = this.renderSettingsModule(
+    this.renderSettingsModule(
       containerEl,
       "read-it-later",
       "02",
-      "Read It Later",
-      "配置浏览器扩展、手机收集内容，以及文章、视频、语音的自动整理和阅读状态。",
+      "稍后阅读",
+      "把想读的文章链接先存下来，打开阅读列表就能看到哪些还没读。开启自动标记后，读到文末稍作停留，文章就会归到已读。",
+      (section) => {
+        this.renderReadItLaterSettings(section);
+        this.renderReadItLaterAdvancedSettings(section);
+      },
     );
-    this.renderReadItLaterSettings(readItLaterModule);
-    this.renderReadItLaterAdvancedSettings(readItLaterModule);
 
-    const propertyModule = this.renderSettingsModule(
+    this.renderSettingsModule(
       containerEl,
       "property",
       "03",
-      "属性管理",
-      "让 AI 建议分类树、补齐语义属性，并统一检查知识库中的属性规范。",
+      "给笔记分类",
+      "让 AI 根据已有笔记建议分类，你来决定用哪些。也可以检查哪些笔记还缺领域或主题。",
+      (section) => {
+        this.renderPropertyWorkflowGuide(section);
+        this.renderAIPropertyAutomation(section);
+        this.renderPropertySystem(section);
+      },
     );
-    this.renderPropertyWorkflowGuide(propertyModule);
-    this.renderAIPropertyAutomation(propertyModule);
-    this.renderPropertySystem(propertyModule);
 
-    const workbenchModule = this.renderSettingsModule(
+    this.renderSettingsModule(
       containerEl,
       "workbench",
       "04",
-      "知识工作台",
-      "配置知识创作、渠道稿件和配图。",
+      "用资料写文章和报告",
+      "挑几篇笔记当素材，让 AI 列提纲、写初稿，再改成适合不同平台的版本。",
+      (section) => {
+        this.renderCreationStudio(section);
+      },
     );
-    this.renderCreationStudio(workbenchModule);
 
-    const enhancementModule = this.renderSettingsModule(
+    this.renderSettingsModule(
       containerEl,
       "enhancement",
       "05",
-      "增强功能",
-      "配置可选的笔记整理与效率增强能力。",
+      "编辑笔记和整理附件",
+      "按标题跳到想看的段落，选中原文就能写评论。移除附件的最后一处引用时，还能收到清理提醒。",
+      (section) => {
+        this.renderEnhancementSettings(section);
+      },
     );
-    this.renderEnhancementSettings(enhancementModule);
 
     new Setting(containerEl)
       .setName("重置插件数据")
-      .setDesc("按范围清除历史记录或恢复默认偏好。")
+      .setDesc("可以只清除旧课题的筛选记录，也可以恢复插件偏好。确认前能查看本次影响的范围。")
       .addButton((button) => button
         .setButtonText("选择重置范围")
         .onClick(() => void this.plugin.openPluginReset(() => {
@@ -172,7 +189,8 @@ export class KnowGroveSettingTab extends PluginSettingTab {
     index: string,
     title: string,
     description: string,
-  ): HTMLElement {
+    render: (section: HTMLElement) => void,
+  ): void {
     const details = containerEl.createEl("details", { cls: "knowgrove-settings-module" });
     details.open = this.openModules.has(id);
     const summary = details.createEl("summary", { cls: "knowgrove-settings-module-summary" });
@@ -180,11 +198,21 @@ export class KnowGroveSettingTab extends PluginSettingTab {
     const copy = summary.createDiv("knowgrove-settings-module-copy");
     copy.createEl("strong", { text: title });
     copy.createSpan({ text: description });
+    const section = details.createDiv("knowgrove-settings-module-content");
+    let rendered = false;
+    const renderOnce = () => {
+      if (rendered) return;
+      rendered = true;
+      render(section);
+      localizeKnowGroveElement(section);
+    };
+    if (!this.plugin.usesSimpleHome() || details.open) renderOnce();
     details.addEventListener("toggle", () => {
-      if (details.open) this.openModules.add(id);
-      else this.openModules.delete(id);
+      if (details.open) {
+        this.openModules.add(id);
+        renderOnce();
+      } else this.openModules.delete(id);
     });
-    return details.createDiv("knowgrove-settings-module-content");
   }
 
   private renderReadItLaterSettings(containerEl: HTMLElement): void {
@@ -201,7 +229,7 @@ export class KnowGroveSettingTab extends PluginSettingTab {
         .onChange(async (value) => {
           const next = value.trim()
             ? normalizePath(value.trim()).replace(/^\/+|\/+$/g, "")
-            : "阅读列表";
+            : translateKnowGroveText("阅读列表");
           settings.trackedFolder = next;
           capture.inboxFolder = "";
           capture.watchFolder = "";
@@ -263,7 +291,9 @@ export class KnowGroveSettingTab extends PluginSettingTab {
     );
     new Setting(containerEl)
       .setName("默认用 Obsidian 打开 Markdown")
-      .setDesc("默认开启。首次启用会在后台安装 KnowGrove Mac 打开器并尝试设为 .md 与 .markdown 的默认应用；只有 macOS 拒绝自动变更时，才提示你完成一次系统确认。")
+      .setDesc(this.plugin.usesSimpleHome()
+        ? "开启后可在 Finder 双击 Markdown 文件并导入笔记库。"
+        : "默认开启。首次启用会在后台安装 KnowGrove Mac 打开器并尝试设为 .md 与 .markdown 的默认应用；只有 macOS 拒绝自动变更时，才提示你完成一次系统确认。")
       .addToggle((toggle) => toggle
         .setValue(desktopCapture.externalMarkdownOpenerEnabled)
         .onChange(async (value) => {

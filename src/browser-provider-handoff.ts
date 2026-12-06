@@ -1,9 +1,24 @@
+import type { AIExecutionPlan } from "./ai-execution-plan";
 import type { AIPropertySettings, AIProviderId } from "./types";
 
 export interface BrowserProviderRunResult {
   output: string;
   providerId: AIProviderId;
   handoffCount: number;
+}
+
+export async function runConfirmedCaptureProvider(
+  plan: AIExecutionPlan,
+  prompt: string,
+  signal: AbortSignal | undefined,
+  execute: (settings: AIPropertySettings, prompt: string, availability: AIExecutionPlan["availability"], key?: string, signal?: AbortSignal) => Promise<string>,
+): Promise<BrowserProviderRunResult> {
+  const settings = { ...plan.settings, timeoutSeconds: Math.max(900, plan.settings.timeoutSeconds) };
+  return {
+    output: await execute(settings, prompt, plan.availability, plan.apiKey, signal),
+    providerId: settings.provider,
+    handoffCount: 0,
+  };
 }
 
 interface BrowserProviderHandoffOptions {

@@ -4,6 +4,8 @@ KnowGrove is local-first. Notes, properties, comments, references, generated dra
 
 ## Network use
 
+Saving a link from the new reading-list home writes a local Markdown note. KnowGrove does not contact the site or an AI provider to save or reopen it. If you request a summary or transcription, the task asks which service to use. Each confirmed task keeps that destination even if you later select a different service for another note.
+
 KnowGrove may access the network when the user enables or invokes these features:
 
 - downloading signed runtime components from the documented CNB or GitHub release sources;

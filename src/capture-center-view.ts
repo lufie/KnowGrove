@@ -1,7 +1,7 @@
 import { ItemView, Modal, Notice, WorkspaceLeaf, setIcon } from "obsidian";
 import type KnowGrovePlugin from "./main";
 import type { BrowserCaptureJob } from "./browser-capture-server";
-import { translateKnowGroveText } from "./i18n";
+import { formatKnowGroveText, translateKnowGroveText } from "./i18n";
 import {
   extractBatchCaptureUrls,
   formatRecordingDuration,
@@ -348,6 +348,7 @@ export class DesktopRecorderView extends ItemView {
       if (snapshot.notePath) {
         const open = actions.createEl("button", { cls: "mod-cta", text: "打开录音笔记" });
         open.addEventListener("click", () => void this.plugin.openVaultFile(snapshot.notePath!));
+        if (this.plugin.usesSimpleHome()) this.addTranscribeButton(actions, snapshot.notePath);
       }
       const again = actions.createEl("button", { text: "新建录音" });
       again.addEventListener("click", () => void this.plugin.resetDesktopRecording());
@@ -422,7 +423,7 @@ export class DesktopRecorderView extends ItemView {
       const stateIcon = row.createSpan("knowgrove-media-import-result-icon");
       setIcon(
         stateIcon,
-        result.state === "completed"
+        result.state === "completed" || result.state === "saved"
           ? "circle-check"
           : result.state === "failed"
             ? "circle-alert"
@@ -440,15 +441,27 @@ export class DesktopRecorderView extends ItemView {
         });
         setIcon(open, "arrow-up-right");
         open.addEventListener("click", () => void this.plugin.openVaultFile(result.notePath!));
+        if (result.state === "saved") this.addTranscribeButton(row, result.notePath);
       }
     }
+  }
+
+  private addTranscribeButton(parent: HTMLElement, notePath: string): void {
+    const button = parent.createEl("button", { text: "转文字" });
+    button.onclick = async () => {
+      const file = this.plugin.app.vault.getFileByPath(notePath);
+      if (!file) { new Notice(translateKnowGroveText("找不到原笔记")); return; }
+      button.disabled = true;
+      try { await this.plugin.summarizeSavedLink(file); }
+      finally { button.disabled = false; }
+    };
   }
 
   private async importMediaFiles(files: File[]): Promise<void> {
     if (!files.length || this.mediaImportBusy) return;
     const supported = files.filter((file) => localMediaImportType(file.name));
     if (!supported.length) {
-      new Notice(`没有可导入的音视频文件。支持格式：${LOCAL_MEDIA_IMPORT_FORMAT_LABEL}`, 8000);
+      new Notice(formatKnowGroveText("没有可导入的音视频文件。支持格式：{formats}", { formats: LOCAL_MEDIA_IMPORT_FORMAT_LABEL }), 8000);
       return;
     }
     this.mediaImportBusy = true;
@@ -458,12 +471,14 @@ export class DesktopRecorderView extends ItemView {
         this.mediaImportResults.set(progress.id, progress);
         this.render();
       });
-      new Notice(
-        `已导入 ${result.imported} 个文件并开始后台解析${result.failed ? `，${result.failed} 个失败` : ""}`,
-        result.failed ? 8000 : 5000,
+      const message = formatKnowGroveText(
+        this.plugin.usesSimpleHome() ? "已导入文件：{count}" : "已导入文件并开始后台解析：{count}",
+        { count: String(result.imported) },
       );
+      const failed = result.failed ? formatKnowGroveText("失败：{count}", { count: String(result.failed) }) : "";
+      new Notice([message, failed].filter(Boolean).join(" · "), result.failed ? 8000 : 5000);
     } catch (error) {
-      new Notice(`导入失败：${error instanceof Error ? error.message : String(error)}`, 9000);
+      new Notice(formatKnowGroveText("导入失败：{reason}", { reason: translateKnowGroveText(error instanceof Error ? error.message : String(error)) }), 9000);
     } finally {
       this.mediaImportBusy = false;
       this.render();

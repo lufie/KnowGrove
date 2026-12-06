@@ -63,7 +63,9 @@ import {
   extractVimeoVideoId,
   extractTencentVideoVid,
 } from "../src/browser-capture-core";
-import { runBrowserProviderWithHandoff } from "../src/browser-provider-handoff";
+import { createAIExecutionPlan } from "../src/ai-execution-plan";
+import { taskAPISecretId, taskCompletionEndpoint } from "../src/ai-provider-utils";
+import { runBrowserProviderWithHandoff, runConfirmedCaptureProvider } from "../src/browser-provider-handoff";
 import type { AIPropertySettings } from "../src/types";
 
 function providerSettings(
@@ -119,6 +121,50 @@ test("captured sibling assets use mobile-safe relative wikilinks", () => {
     portableSiblingAssetLinkPath("Shared/assets/cover.webp", "Home/📬输入/article.md"),
     undefined,
   );
+});
+
+test("queued confirmations keep their own endpoint, model and key across every processing stage", async () => {
+  const current = providerSettings("openai-compatible", "model-a");
+  current.endpoint = "https://a.example/v1";
+  const a = createAIExecutionPlan(current, [], "key-a");
+  Object.assign(current, { endpoint: "https://b.example/v1", model: "model-b" });
+  const b = createAIExecutionPlan(current, [], "key-b");
+  Object.assign(current, { provider: "anthropic-api", endpoint: "https://c.example/v1", model: "model-c" });
+  const calls: string[] = [];
+  const execute = async (settings: AIPropertySettings, prompt: string, _providers: unknown, key?: string) => {
+    calls.push([settings.provider, settings.endpoint, settings.model, key, prompt].join(" "));
+    return "ok";
+  };
+  for (const [plan, stage] of [[a, "source"], [b, "source"], [a, "summary"], [b, "punctuate"]] as const) {
+    const result = await runConfirmedCaptureProvider(plan, stage, undefined, execute);
+    assert.equal(result.handoffCount, 0);
+  }
+  assert.deepEqual(calls, [
+    "openai-compatible https://a.example/v1 model-a key-a source",
+    "openai-compatible https://b.example/v1 model-b key-b source",
+    "openai-compatible https://a.example/v1 model-a key-a summary",
+    "openai-compatible https://b.example/v1 model-b key-b punctuate",
+  ]);
+});
+
+test("task secrets use valid bounded Obsidian identifiers isolated by provider and actual destination", () => {
+  const a = taskAPISecretId("anthropic-api", "http://127.0.0.1:8901/v1");
+  assert.match(a, /^[a-z0-9-]{1,64}$/);
+  assert.equal(taskAPISecretId("anthropic-api", "http://127.0.0.1:8901/v1/messages"), a);
+  assert.notEqual(taskAPISecretId("anthropic-api", "http://127.0.0.1:8902/v1"), a);
+  const compatible = taskAPISecretId("openai-compatible", "http://127.0.0.1:8901/v1");
+  assert.match(compatible, /^[a-z0-9-]{1,64}$/);
+  assert.notEqual(compatible, a);
+});
+
+test("the setup models endpoint and the text or vision request share the same API base", () => {
+  assert.equal(taskCompletionEndpoint("anthropic-api", ""), "https://api.anthropic.com/v1/messages");
+  for (const path of ["/v1", "/v1/", "/v1/models", "/v1/messages"]) {
+    assert.equal(taskCompletionEndpoint("anthropic-api", "http://localhost:8901" + path), "http://localhost:8901/v1/messages");
+  }
+  for (const path of ["/v1", "/v1/models", "/v1/chat/completions"]) {
+    assert.equal(taskCompletionEndpoint("openai-compatible", "http://localhost:8902" + path), "http://localhost:8902/v1/chat/completions");
+  }
 });
 
 test("browser capture hands an in-flight prompt to a newly selected CLI", async () => {

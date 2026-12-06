@@ -28,7 +28,9 @@ export class ImageTextConfirmModal extends Modal {
     this.modalEl.addClass("knowgrove-modal", "knowgrove-image-text-modal");
     this.titleEl.setText(this.title);
     const list = this.contentEl.createEl("ul", { cls: "knowgrove-image-text-details" });
-    for (const detail of this.details) list.createEl("li", { text: detail });
+    for (const detail of this.details) {
+      list.createEl("li", { text: detail, attr: { "data-knowgrove-user-content": "" } });
+    }
     new Setting(this.contentEl)
       .addButton((button) => button.setButtonText(translateKnowGroveText("取消")).onClick(() => this.close()))
       .addButton((button) => button.setCta().setButtonText(this.confirmLabel).onClick(async () => {

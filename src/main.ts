@@ -21,8 +21,11 @@ import {
   setIcon,
 } from "obsidian";
 import { access, copyFile, stat } from "node:fs/promises";
+import type { AIExecutionPlan } from "./ai-execution-plan";
+import { taskAPISecretId } from "./ai-provider-utils";
 import { basename, isAbsolute, relative, sep } from "node:path";
 import { AIPropertyBatchModal } from "./ai-property-modal";
+import { prepareNoteTask } from "./task-setup-modal";
 import { TranscriptRepairModal, repairTranscriptNote } from "./transcript-repair";
 import type { TranscriptReadability } from "./transcript-readability";
 import {
@@ -55,6 +58,8 @@ import {
   detectInterruptedCapture,
   detectLinkNoteCandidate,
   isManagedCaptureMarkdown,
+  isSavedReadingLink,
+  savedReadingLinkMatches,
   latestLinkNoteScanFiles,
   portableSiblingAssetLinkPath,
   rewriteWikiImageEmbeds,
@@ -66,6 +71,7 @@ import {
 } from "./browser-capture-server";
 import {
   runBrowserProviderWithHandoff,
+  runConfirmedCaptureProvider,
   type BrowserProviderRunResult,
 } from "./browser-provider-handoff";
 import {
@@ -78,7 +84,9 @@ import {
 } from "./capture-center-view";
 import {
   batchCaptureFileStem,
+  savedLinkFileStem,
   buildBatchLinkNote,
+  buildSavedReadingLink,
   buildDesktopRecordingNote,
   buildLocalMediaImportNote,
   extractBatchCaptureUrls,
@@ -199,7 +207,7 @@ import {
   repairReferenceAnchor,
 } from "./reference-repair";
 import { KnowGroveSettingTab } from "./settings";
-import { installKnowGroveLocalization, knowGroveDisplayName, setKnowGroveLanguage, translateKnowGroveText } from "./i18n";
+import { formatKnowGroveText, installKnowGroveLocalization, knowGroveDisplayName, setKnowGroveLanguage, translateKnowGroveText } from "./i18n";
 import { KnowGroveRuntimeManager, type RuntimeInstallProgress } from "./runtime-manager";
 import {
   formatRuntimeBytes,
@@ -349,6 +357,7 @@ import {
   type ThemeSynthesisProposal,
   type ThemePlanningProposal,
   type KnowGroveData,
+  resolveHomeLayout,
   type KnowGroveSettings,
   type ReferenceRecord,
 } from "./types";
@@ -456,6 +465,7 @@ interface WorkspaceCleanupPlan {
 
 export default class KnowGrovePlugin extends Plugin {
   data: KnowGroveData = {
+    homeLayout: "classic",
     schemaVersion: PROPERTY_RULE_SCHEMA_VERSION,
     uiMigrationVersion: 0,
     maintenanceMigrationVersion: CURRENT_MAINTENANCE_MIGRATION_VERSION,
@@ -538,8 +548,8 @@ export default class KnowGrovePlugin extends Plugin {
 
   async onload(): Promise<void> {
     this.register(() => { for (const controller of this.transcriptRepairControllers.values()) controller.abort(); });
-    await this.loadPluginData();
     setKnowGroveLanguage(getLanguage());
+    const firstInstall = await this.loadPluginData();
     this.disposeLocalization = installKnowGroveLocalization(this.app.workspace.containerEl.ownerDocument);
     this.register(() => this.disposeLocalization?.());
     this.runtimeManager = new KnowGroveRuntimeManager({
@@ -553,11 +563,11 @@ export default class KnowGrovePlugin extends Plugin {
       getSettings: () => this.settings,
       saveSettings: () => this.savePluginData(),
       getProviders: (force) => this.getAIProviders(force),
-      runProvider: (provider, prompt, signal) => this.runBrowserCaptureProvider(provider, prompt, signal),
+      runProvider: (provider, prompt, signal, plan) => this.runBrowserCaptureProvider(provider, prompt, signal, plan),
       getSkillInstruction: (pageType) => this.getRuntimeSkillInstruction(pageType),
       suppressNewNoteInitialization: (path) => this.clearPendingNewNoteInitialization(path),
       suppressAutomaticLinkNote: (path) => this.cancelAutomaticLinkNote(path),
-      enrichCapturedFile: (file) => this.ensureNewNoteStatus(file),
+      enrichCapturedFile: (file, skipAI) => this.ensureNewNoteStatus(file, { skipAI }),
     });
     this.desktopRecorder = new DesktopRecorderController({
       app: this.app,
@@ -602,7 +612,7 @@ export default class KnowGrovePlugin extends Plugin {
         new Notice(`浏览器接收未启动：${error instanceof Error ? error.message : String(error)}`);
       });
     }
-    if (Platform.isDesktopApp && this.settings.runtime.mode !== "existing") {
+    if (Platform.isDesktopApp && !this.usesSimpleHome() && this.settings.runtime.mode !== "existing") {
       this.startupRuntimeBootstrapTimer = window.setTimeout(
         () => void this.ensureRuntimeEnvironmentOnStartup(),
         800,
@@ -631,13 +641,17 @@ export default class KnowGrovePlugin extends Plugin {
       500,
     );
     this.register(() => window.clearTimeout(this.captureViewCleanupTimer));
-    this.addRibbonIcon("library-big", "打开阅读列表", () => void this.activateReadingView());
-    this.topicIndexRibbonEl = this.addRibbonIcon("list-tree", "打开主题", () => void this.activateTopicIndex());
-    this.syncTopicIndexAvailability();
-    this.addRibbonIcon("database-zap", "打开工作台", () => void this.activatePropertyWorkbench());
-    this.addRibbonIcon("link-2", "批量存链接", () => void this.activateLinkCapture());
-    this.addRibbonIcon("mic", "打开录音", () => void this.activateDesktopRecorder());
-    this.addRibbonIcon("wand-sparkles", "整理新链接文档", () => void this.scanPendingLinkNotes(true));
+    if (this.usesSimpleHome()) {
+      this.addRibbonIcon("library-big", knowGroveDisplayName(), () => void this.activateReadingView());
+    } else {
+      this.addRibbonIcon("library-big", translateKnowGroveText("打开阅读列表"), () => void this.activateReadingView());
+      this.topicIndexRibbonEl = this.addRibbonIcon("list-tree", translateKnowGroveText("打开主题"), () => void this.activateTopicIndex());
+      this.syncTopicIndexAvailability();
+      this.addRibbonIcon("database-zap", translateKnowGroveText("打开工作台"), () => void this.activatePropertyWorkbench());
+      this.addRibbonIcon("link-2", translateKnowGroveText("批量存链接"), () => void this.activateLinkCapture());
+      this.addRibbonIcon("mic", translateKnowGroveText("打开录音"), () => void this.activateDesktopRecorder());
+      this.addRibbonIcon("wand-sparkles", translateKnowGroveText("整理新链接文档"), () => void this.scanPendingLinkNotes(true));
+    }
     this.addSettingTab(new KnowGroveSettingTab(this.app, this));
     this.registerEditorExtension(createCommentEditorExtension(this));
     this.registerEditorExtension(createBlockDragEditorExtension(this));
@@ -652,6 +666,7 @@ export default class KnowGrovePlugin extends Plugin {
     });
     this.app.workspace.onLayoutReady(() => {
       void this.runStartupMigrations();
+      if (firstInstall) void this.activateReadingView();
       this.attachmentCleanupManager?.start();
       this.scheduleCoreSidebarMaintenance(600);
       this.scheduleRecentFilesSection(650);
@@ -686,27 +701,30 @@ export default class KnowGrovePlugin extends Plugin {
 
     this.addCommand({
       id: "open-reading-list",
-      name: "打开阅读列表",
+      name: translateKnowGroveText("打开阅读列表"),
       callback: () => void this.activateReadingView(),
     });
     this.addCommand({
       id: "open-property-workbench",
-      name: "打开工作台",
+      name: translateKnowGroveText("打开工作台"),
       callback: () => void this.activatePropertyWorkbench(),
     });
     this.addCommand({
       id: "open-topic-index",
-      name: "打开主题",
+      name: translateKnowGroveText("打开主题"),
       callback: () => void this.activateTopicIndex(),
     });
     this.addCommand({
       id: "open-capture-center",
-      name: "批量存链接",
-      callback: () => void this.activateLinkCapture(),
+      name: translateKnowGroveText(this.usesSimpleHome() ? "保存到阅读列表" : "批量存链接"),
+      callback: () => {
+        if (this.usesSimpleHome()) void this.activateReadingView();
+        else this.activateLinkCapture();
+      },
     });
     this.addCommand({
       id: "start-desktop-recording",
-      name: "打开录音",
+      name: translateKnowGroveText("打开录音"),
       callback: () => void this.activateDesktopRecorder(),
     });
     this.addCommand({
@@ -837,13 +855,13 @@ export default class KnowGrovePlugin extends Plugin {
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         if (!Platform.isDesktopApp || !file || file.extension !== "md") return false;
-        if (!checking) void this.parseLinkNote(file, "manual");
+        if (!checking) void this.parseLinkNoteManually(file);
         return true;
       },
     });
     this.addCommand({
       id: "organize-new-link-notes",
-      name: "整理新链接文档",
+      name: translateKnowGroveText("整理新链接文档"),
       callback: () => void this.scanPendingLinkNotes(true),
     });
     this.addCommand({
@@ -965,7 +983,7 @@ export default class KnowGrovePlugin extends Plugin {
         menu.addItem((item) => item
           .setTitle("KnowGrove：解析链接内容")
           .setIcon("download")
-          .onClick(() => void this.parseLinkNote(file, "manual")));
+          .onClick(() => void this.parseLinkNoteManually(file)));
       }
       menu.addSeparator();
       menu.addItem((item) => item
@@ -1081,16 +1099,26 @@ export default class KnowGrovePlugin extends Plugin {
     void this.openAllImageTextConfirmation(file);
   }
 
+  private async imageTextModelForTask(file: TFile, service: ImageToTextService): Promise<AIExecutionPlan | undefined> {
+    const plan = await service.createExecutionPlan();
+    if (!this.usesSimpleHome() || (service.supportsExecutionPlan(plan)
+      && plan.availability.some((p) => p.id === plan.settings.provider && p.available))) return plan;
+    return prepareNoteTask(this, "image", file.basename);
+  }
+
   private async openSingleImageTextConfirmation(file: TFile, occurrence: ImageOccurrence): Promise<void> {
     const service = this.imageToTextService;
     if (!service) return;
     try {
-      const [content, plan] = await Promise.all([
-        this.app.vault.read(file),
-        service.createExecutionPlan(),
-      ]);
+      if (this.usesSimpleHome() && !parseImageOccurrences(await this.app.vault.read(file)).length) {
+        new Notice(translateKnowGroveText("本文没有可转换的图片"));
+        return;
+      }
+      const plan = await this.imageTextModelForTask(file, service);
+      if (!plan) return;
+      const content = await this.app.vault.read(file);
       if (!service.supportsExecutionPlan(plan)) {
-        new Notice(`当前模型不支持图片输入，请在 ${knowGroveDisplayName()} 设置中切换到 ${providerName("codex-cli")}、${providerName("anthropic-api")} 或 ${providerName("openai-compatible")}视觉模型`, 9000);
+        new Notice(translateKnowGroveText("当前模型不支持图片输入。请在设置中选择支持图片的 Codex CLI、Anthropic API 或 OpenAI 兼容模型。"), 9000);
         return;
       }
       const current = parseImageOccurrences(content).find((candidate) => (
@@ -1099,7 +1127,7 @@ export default class KnowGrovePlugin extends Plugin {
         && candidate.target === occurrence.target
       ));
       if (!current) {
-        new Notice("图片在确认前已变化，请重新选择", 7000);
+        new Notice(translateKnowGroveText("图片在确认前已变化，请重新选择"), 7000);
         return;
       }
       const identity: ImageTextOccurrenceIdentity = {
@@ -1113,16 +1141,18 @@ export default class KnowGrovePlugin extends Plugin {
         this.app,
         translateKnowGroveText("AI 图片转文字"),
         [
-          `模型：${this.imageTextExecutionPlanSummary(plan)}`,
-          `图片：${current.target}`,
-          remote ? "来源：远程图片（图片内容将发送给所选模型）" : "来源：Vault 本地图片（图片内容将发送给所选模型）",
-          `写入范围：仅在该图片下方新增或更新 ${knowGroveDisplayName()} 管理的识别区块`,
+          formatKnowGroveText("模型：{model}", { model: this.imageTextExecutionPlanSummary(plan) }),
+          formatKnowGroveText("图片：{file}", { file: current.target }),
+          translateKnowGroveText(remote ? "来源：远程图片（图片内容将发送给所选模型）" : "来源：Vault 本地图片（图片内容将发送给所选模型）"),
+          translateKnowGroveText("识别结果会写入或更新在这张图片下方。"),
         ],
         translateKnowGroveText("开始转换"),
         () => this.convertSingleImage(file, identity, plan),
       ).open();
     } catch (error) {
-      new Notice(`图片模型检查失败：${error instanceof Error ? error.message : String(error)}`, 8000);
+      new Notice(formatKnowGroveText("图片模型检查失败：{reason}", {
+        reason: translateKnowGroveText(error instanceof Error ? error.message : String(error)),
+      }), 8000);
     }
   }
 
@@ -1130,12 +1160,15 @@ export default class KnowGrovePlugin extends Plugin {
     const service = this.imageToTextService;
     if (!service) return;
     try {
-      const [content, plan] = await Promise.all([
-        this.app.vault.read(file),
-        service.createExecutionPlan(),
-      ]);
+      if (this.usesSimpleHome() && !parseImageOccurrences(await this.app.vault.read(file)).length) {
+        new Notice(translateKnowGroveText("本文没有可转换的图片"));
+        return;
+      }
+      const plan = await this.imageTextModelForTask(file, service);
+      if (!plan) return;
+      const content = await this.app.vault.read(file);
       if (!service.supportsExecutionPlan(plan)) {
-        new Notice(`当前模型不支持图片输入，请在 ${knowGroveDisplayName()} 设置中切换到 ${providerName("codex-cli")}、${providerName("anthropic-api")} 或 ${providerName("openai-compatible")}视觉模型`, 9000);
+        new Notice(translateKnowGroveText("当前模型不支持图片输入。请在设置中选择支持图片的 Codex CLI、Anthropic API 或 OpenAI 兼容模型。"), 9000);
         return;
       }
       const occurrences = parseImageOccurrences(content);
@@ -1148,10 +1181,12 @@ export default class KnowGrovePlugin extends Plugin {
         this.app,
         translateKnowGroveText("转换本文全部图片"),
         [
-          `模型：${this.imageTextExecutionPlanSummary(plan)}`,
-          `图片：${occurrences.length} 张（本地 ${occurrences.length - remoteCount}，远程 ${remoteCount}）`,
-          "发送范围：逐张发送图片本身与固定识别指令，不发送整篇笔记",
-          "处理方式：按文档顺序串行执行；失败项会跳过，已完成结果立即保留",
+          formatKnowGroveText("模型：{model}", { model: this.imageTextExecutionPlanSummary(plan) }),
+          formatKnowGroveText("图片：{total} 张（本地 {local}，远程 {remote}）", {
+            total: String(occurrences.length), local: String(occurrences.length - remoteCount), remote: String(remoteCount),
+          }),
+          translateKnowGroveText("发送范围：逐张发送图片本身与固定识别指令，不发送整篇笔记"),
+          translateKnowGroveText("处理方式：按文档顺序串行执行；失败项会跳过，已完成结果立即保留"),
         ],
         translateKnowGroveText("开始转换"),
         () => this.convertAllImages(file, occurrences.map((occurrence) => {
@@ -1165,14 +1200,16 @@ export default class KnowGrovePlugin extends Plugin {
         }), plan),
       ).open();
     } catch (error) {
-      new Notice(`读取笔记或检查模型失败：${error instanceof Error ? error.message : String(error)}`, 8000);
+      new Notice(formatKnowGroveText("读取笔记或检查模型失败：{reason}", {
+        reason: translateKnowGroveText(error instanceof Error ? error.message : String(error)),
+      }), 8000);
     }
   }
 
   private imageTextExecutionPlanSummary(plan: AIImageExecutionPlan): string {
     const detected = plan.availability.find((provider) => provider.id === plan.settings.provider);
-    const model = plan.settings.model.trim() || detected?.configuredModel || "默认模型";
-    return `${providerName(plan.settings.provider)} · ${model}`;
+    const model = plan.settings.model.trim() || detected?.configuredModel || translateKnowGroveText("默认模型");
+    return `${translateKnowGroveText(providerName(plan.settings.provider))} · ${model}`;
   }
 
   private confirmRemoveAllImages(file: TFile, editor?: Editor): void {
@@ -1187,9 +1224,9 @@ export default class KnowGrovePlugin extends Plugin {
         this.app,
         translateKnowGroveText("一键移除本文全部图片"),
         [
-          `将移除 ${count} 个真实图片引用。`,
-          "图片转文字结果、普通链接、音频、PDF、代码示例和附件文件本身都会保留。",
-          "附件是否清理由现有附件管理流程另行确认。",
+          formatKnowGroveText("将移除 {count} 个图片引用。", { count: String(count) }),
+          translateKnowGroveText("图片转文字结果、普通链接、音频、PDF、代码示例和附件文件本身都会保留。"),
+          translateKnowGroveText("附件是否清理由现有附件管理流程另行确认。"),
         ],
         translateKnowGroveText("移除图片引用"),
         async () => {
@@ -1893,12 +1930,19 @@ export default class KnowGrovePlugin extends Plugin {
     }
   }
 
-  async loadPluginData(): Promise<void> {
+  usesSimpleHome(): boolean {
+    return this.data.homeLayout === "simple";
+  }
+
+  private async loadPluginData(): Promise<boolean> {
     const current = (await this.loadData()) as Partial<KnowGroveData> | null;
     const legacy = current ? null : await this.loadLegacyPluginData();
     const brandMigration = migrateLegacyBrandValue(current ?? legacy ?? {});
     const saved = brandMigration.value;
-    const defaults = createDefaultSettings();
+    const firstInstall = !current && !legacy;
+    const homeLayout = resolveHomeLayout(current ?? legacy);
+    const defaults = createDefaultSettings(homeLayout);
+    if (firstInstall) defaults.trackedFolder = translateKnowGroveText("阅读列表");
     const savedSettingsRecord = {
       ...((saved?.settings as Record<string, unknown> | undefined) ?? {}),
     };
@@ -1970,8 +2014,11 @@ export default class KnowGrovePlugin extends Plugin {
       && provider !== normalizeAIProviderId(provider, browserProviderFallbacks[index])
     ));
     this.data = {
+      homeLayout,
       schemaVersion: PROPERTY_RULE_SCHEMA_VERSION,
-      uiMigrationVersion: typeof saved.uiMigrationVersion === "number" ? saved.uiMigrationVersion : 0,
+      uiMigrationVersion: typeof saved.uiMigrationVersion === "number"
+        ? saved.uiMigrationVersion
+        : firstInstall ? CURRENT_UI_MIGRATION_VERSION : 0,
       maintenanceMigrationVersion: typeof saved.maintenanceMigrationVersion === "number"
         ? saved.maintenanceMigrationVersion
         : legacy
@@ -2101,6 +2148,7 @@ export default class KnowGrovePlugin extends Plugin {
     this.settings = this.data.settings;
     if (
       legacy
+      || saved.homeLayout !== homeLayout
       || brandMigration.changed
       || needsRuleMigration
       || needsAutoProcessMigration
@@ -2114,6 +2162,7 @@ export default class KnowGrovePlugin extends Plugin {
       await this.savePluginData();
     }
     if (legacy) new Notice("KnowGrove 已导入 Reading Companion 的设置、评论与引用数据");
+    return firstInstall;
   }
 
   private async runStartupMigrations(): Promise<void> {
@@ -2127,6 +2176,7 @@ export default class KnowGrovePlugin extends Plugin {
   }
 
   private scheduleCoreSidebarMaintenance(delay = 250): void {
+    if (this.usesSimpleHome()) return;
     window.clearTimeout(this.coreSidebarMaintenanceTimer);
     this.coreSidebarMaintenanceTimer = window.setTimeout(() => {
       this.coreSidebarMaintenanceTimer = undefined;
@@ -2261,6 +2311,7 @@ export default class KnowGrovePlugin extends Plugin {
   }
 
   private async ensureCoreSidebarViews(): Promise<void> {
+    if (this.usesSimpleHome()) return;
     const readingLeaf = this.keepSingleCoreSidebarView(
       READING_VIEW_TYPE,
       (leaf) => leaf.view instanceof ReadingListView,
@@ -2944,6 +2995,44 @@ export default class KnowGrovePlugin extends Plugin {
     else this.recordingOverlay?.hide();
   }
 
+  private readingLinkWrite: Promise<void> = Promise.resolve();
+
+  saveReadingListLink(url: string): Promise<TFile> {
+    const write = this.readingLinkWrite.then(() => this.writeReadingListLink(url));
+    this.readingLinkWrite = write.then(() => undefined, () => undefined);
+    return write;
+  }
+
+  private async writeReadingListLink(input: string): Promise<TFile> {
+    const url = new URL(input);
+    if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("请输入网页链接");
+    const folder = normalizePath(this.settings.trackedFolder.trim()).replace(/^\/+|\/+$/g, "");
+    await this.ensureVaultFolder(folder.split("/"));
+    const stem = savedLinkFileStem(url);
+    const content = buildSavedReadingLink(url.href);
+    for (let index = 1; index < 10_000; index += 1) {
+      const name = index === 1 ? stem : `${stem} (${index})`;
+      const path = normalizePath(`${folder}/${name}.md`).replace(/^\/+/, "");
+      const existing = this.app.vault.getAbstractFileByPath(path);
+      if (existing) {
+        if (existing instanceof TFile) {
+          const stored = await this.app.vault.read(existing);
+          if (savedReadingLinkMatches(stored, url.href)) return existing;
+        }
+        continue;
+      }
+      const file = await this.app.vault.create(path, content);
+      this.clearPendingNewNoteInitialization(file.path);
+      this.cancelAutomaticLinkNote(file.path);
+      const stored = await this.app.vault.read(file);
+      if (!savedReadingLinkMatches(stored, url.href) || !stored.split(/\r?\n/).includes(url.href)) {
+        throw new Error("未能确认笔记内容，请重试");
+      }
+      return file;
+    }
+    throw new Error(formatKnowGroveText("无法为文件生成唯一名称：{name}", { name: stem }));
+  }
+
   async captureBatchLinks(
     input: string,
     onProgress?: (completed: number, total: number, message?: string) => void,
@@ -3051,6 +3140,12 @@ export default class KnowGrovePlugin extends Plugin {
         await this.ensureNewNoteStatus(note, { skipAI: true });
         this.clearPendingNewNoteInitialization(note.path);
         this.cancelAutomaticLinkNote(note.path);
+        if (this.usesSimpleHome()) {
+          files.push(note);
+          imported += 1;
+          onProgress?.({ id, title, notePath: note.path, state: "saved", message: "已导入，可以转文字" });
+          continue;
+        }
         const job = await this.browserCaptureServer.enqueueLinkNote(note, "manual");
         files.push(note);
         imported += 1;
@@ -3141,7 +3236,7 @@ export default class KnowGrovePlugin extends Plugin {
     this.clearPendingNewNoteInitialization(note.path);
     this.cancelAutomaticLinkNote(note.path);
     await this.ensureNewNoteStatus(note, { skipAI: true });
-    this.processDesktopRecordingInBackground(note.path, audioPath);
+    if (!this.usesSimpleHome()) this.processDesktopRecordingInBackground(note.path, audioPath);
     this.refreshReadingViews();
     return note.path;
   }
@@ -3179,9 +3274,13 @@ export default class KnowGrovePlugin extends Plugin {
     };
   }
 
-  async auditRuntimeEnvironment(): Promise<KnowGroveRuntimeAudit> {
+  async auditTaskRuntime(): Promise<KnowGroveRuntimeAudit> {
     if (!this.runtimeManager) throw new Error("运行环境管理器尚未初始化");
-    const audit = await this.runtimeManager.audit();
+    return this.runtimeManager.audit();
+  }
+
+  async auditRuntimeEnvironment(): Promise<KnowGroveRuntimeAudit> {
+    const audit = await this.auditTaskRuntime();
     const providers = await this.getAIProviders().catch(() => []);
     const available = providers.filter((provider) => provider.available);
     const ai = audit.capabilities.find((capability) => capability.id === "ai");
@@ -3321,35 +3420,56 @@ export default class KnowGrovePlugin extends Plugin {
     this.browserCaptureServer?.pruneFinishedJobs(idsToPrune);
   }
 
-  private async parseLinkNote(file: TFile, source: "manual" | "auto"): Promise<boolean> {
+  private async parseLinkNote(file: TFile, source: "manual" | "auto", plan?: AIExecutionPlan): Promise<boolean> {
     if (!this.browserCaptureServer) return false;
     try {
-      const job = await this.browserCaptureServer.enqueueLinkNote(file, source);
+      const job = await this.browserCaptureServer.enqueueLinkNote(file, source, plan);
       if (source === "manual") {
-        const label = job.pageType === "video" ? "视频" : job.pageType === "audio" ? "语音" : "网页文章";
-        new Notice(`已识别为${label}，正在后台解析并写回当前笔记`, 6000);
+        const type = translateKnowGroveText(job.pageType === "video" ? "视频" : job.pageType === "audio" ? "语音" : "网页文章");
+        new Notice(formatKnowGroveText("已识别为{type}，正在后台解析并写回当前笔记", { type }), 6000);
         void this.browserCaptureServer.waitForJob(job.id).then((completed) => {
           new Notice(
             completed.status === "completed"
-              ? `${label}解析完成`
-              : `${label}已保存，但处理未全部完成：${completed.error || completed.message}`,
+              ? formatKnowGroveText("{type}解析完成", { type })
+              : formatKnowGroveText("{type}已保存，但处理未全部完成：{reason}", {
+                type, reason: translateKnowGroveText(completed.error || completed.message),
+              }),
             completed.status === "completed" ? 5000 : 9000,
           );
         }).catch((error) => {
-          new Notice(error instanceof Error ? error.message : String(error), 7000);
+          new Notice(translateKnowGroveText(error instanceof Error ? error.message : String(error)), 7000);
         });
       }
       return true;
     } catch (error) {
       if (source === "manual") {
-        new Notice(`无法解析：${error instanceof Error ? error.message : String(error)}`, 7000);
+        new Notice(formatKnowGroveText("无法解析：{reason}", {
+          reason: translateKnowGroveText(error instanceof Error ? error.message : String(error)),
+        }), 7000);
       }
       return false;
     }
   }
 
+  async summarizeSavedLink(file: TFile): Promise<void> {
+    try {
+      const content = await this.app.vault.read(file);
+      const candidate = detectLinkNoteCandidate(content, file.basename) ?? detectInterruptedCapture(content, file.basename);
+      if (!candidate) {
+        new Notice(translateKnowGroveText("这篇笔记已整理或已编辑，不能作为待解析的来源笔记。"));
+        return;
+      }
+      const task = candidate.mediaPath ? "transcription" : "summary";
+      const plan = await prepareNoteTask(this, task, file.basename);
+      if (plan) await this.parseLinkNote(file, "manual", plan);
+    } catch (error) {
+      new Notice(translateKnowGroveText(error instanceof Error ? error.message : String(error)), 8000);
+    }
+  }
+
   async parseLinkNoteManually(file: TFile): Promise<void> {
-    await this.parseLinkNote(file, "manual");
+    if (this.usesSimpleHome()) await this.summarizeSavedLink(file);
+    else await this.parseLinkNote(file, "manual");
   }
 
   private scheduleAutomaticLinkNote(file: TFile): void {
@@ -3424,6 +3544,7 @@ export default class KnowGrovePlugin extends Plugin {
         const file = this.app.vault.getAbstractFileByPath(item.path);
         if (!(file instanceof TFile)) continue;
         const markdown = await this.app.vault.cachedRead(file).catch(() => "");
+        if (isSavedReadingLink(markdown)) continue;
         if (
           !detectLinkNoteCandidate(markdown, file.basename)
           && !detectInterruptedCapture(markdown)
@@ -3521,8 +3642,10 @@ export default class KnowGrovePlugin extends Plugin {
     provider: AIProviderId,
     prompt: string,
     signal?: AbortSignal,
+    confirmed?: AIExecutionPlan,
   ): Promise<BrowserProviderRunResult> {
     try {
+      if (confirmed) return await runConfirmedCaptureProvider(confirmed, prompt, signal, runAIProvider);
       return await runBrowserProviderWithHandoff({
         requestedProvider: provider,
         getSettings: () => ({ ...this.settings.aiProperties }),
@@ -3531,7 +3654,8 @@ export default class KnowGrovePlugin extends Plugin {
           const availability = await this.getAIProviders(attempt > 0);
           const selected = availability.find((item) => item.id === configuration.provider);
           if (!selected?.available) {
-            throw new Error(selected?.detail || `${providerName(configuration.provider)} 当前不可用`);
+            throw new Error(selected?.detail ? translateKnowGroveText(selected.detail)
+              : formatKnowGroveText("{name} 当前不可用", { name: translateKnowGroveText(providerName(configuration.provider)) }));
           }
           return runAIProvider({
             ...configuration,
@@ -3542,7 +3666,24 @@ export default class KnowGrovePlugin extends Plugin {
     } catch (error) {
       if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
       const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`${message}；整理未完成，请重新处理`);
+      throw new Error(formatKnowGroveText("{reason}；整理未完成，请重新处理", { reason: translateKnowGroveText(message) }));
+    }
+  }
+
+  async rememberTaskService(plan: AIExecutionPlan): Promise<void> {
+    const previous = this.settings.aiProperties;
+    const next = { ...previous, provider: plan.settings.provider, model: plan.settings.model,
+      endpoint: plan.settings.endpoint, executablePath: plan.settings.executablePath };
+    if (this.supportsAISecretStorage() && (next.provider === "anthropic-api" || next.provider === "openai-compatible")) {
+      this.setAISecret(next.provider, plan.apiKey || "", next.endpoint);
+    }
+    this.settings.aiProperties = next;
+    this.clearAIProviderDetection();
+    try {
+      await this.savePluginData();
+    } catch (error) {
+      if (this.settings.aiProperties === next) this.settings.aiProperties = previous;
+      throw error;
     }
   }
 
@@ -3550,11 +3691,15 @@ export default class KnowGrovePlugin extends Plugin {
     return Boolean((this.app as typeof this.app & { secretStorage?: unknown }).secretStorage);
   }
 
-  getAISecret(provider: AIProviderId): string | undefined {
+  getAISecret(provider: AIProviderId, endpoint?: string): string | undefined {
     if (provider !== "anthropic-api" && provider !== "openai-compatible") return undefined;
     const storage = (this.app as typeof this.app & {
       secretStorage?: { getSecret(id: string): string | null };
     }).secretStorage;
+    if (this.usesSimpleHome()) {
+      const destination = endpoint ?? (this.settings.aiProperties.provider === provider ? this.settings.aiProperties.endpoint : "");
+      return storage?.getSecret(taskAPISecretId(provider, destination)) || undefined;
+    }
     const current = storage?.getSecret(AI_SECRET_IDS[provider]) || undefined;
     if (current || !storage) return current;
     const legacy = storage.getSecret(LEGACY_AI_SECRET_IDS[provider]) || undefined;
@@ -3562,12 +3707,16 @@ export default class KnowGrovePlugin extends Plugin {
     return legacy;
   }
 
-  setAISecret(provider: AIProviderId, value: string): void {
+  setAISecret(provider: AIProviderId, value: string, endpoint = this.settings.aiProperties.endpoint): void {
     if (provider !== "anthropic-api" && provider !== "openai-compatible") return;
     const storage = (this.app as typeof this.app & {
       secretStorage?: { setSecret(id: string, secret: string): void };
     }).secretStorage;
     if (!storage) throw new Error("当前 Obsidian 版本不支持安全密钥存储");
+    if (this.usesSimpleHome()) {
+      if (value || this.getAISecret(provider, endpoint)) storage.setSecret(taskAPISecretId(provider, endpoint), value);
+      return;
+    }
     storage.setSecret(AI_SECRET_IDS[provider], value);
     if (!value) storage.setSecret(LEGACY_AI_SECRET_IDS[provider], "");
   }
@@ -3600,7 +3749,7 @@ export default class KnowGrovePlugin extends Plugin {
     if (force) this.clearAIProviderDetection();
     if (this.aiProviderAvailability) return this.getCachedAIProviders() ?? [];
     if (!this.aiDetectionPromise) {
-      this.aiDetectionPromise = detectAIProviders(this.settings.aiProperties, {
+      this.aiDetectionPromise = detectAIProviders({ ...this.settings.aiProperties }, {
         secretStorageAvailable: this.supportsAISecretStorage(),
         anthropicApiKey: this.getAISecret("anthropic-api"),
         openAICompatibleApiKey: this.getAISecret("openai-compatible"),
@@ -3635,7 +3784,7 @@ export default class KnowGrovePlugin extends Plugin {
   getAIProviderSummary(): string {
     const settings = this.settings.aiProperties;
     const detected = this.aiProviderAvailability?.find((provider) => provider.id === settings.provider);
-    const model = settings.model.trim() || detected?.configuredModel || "默认模型";
+    const model = settings.model.trim() || detected?.configuredModel || translateKnowGroveText("默认模型");
     return `${providerName(settings.provider)} · ${model}`;
   }
 
@@ -7447,6 +7596,13 @@ export default class KnowGrovePlugin extends Plugin {
     if (!(file instanceof TFile)) return;
     state.initializing = true;
     try {
+      if (this.usesSimpleHome()) {
+        const content = await this.app.vault.cachedRead(file).catch(() => undefined);
+        if (content === undefined || isSavedReadingLink(content)) {
+          this.clearPendingNewNoteInitialization(path);
+          return;
+        }
+      }
       await this.ensureNewNoteStatus(file);
       state.ignoreModifyUntil = Date.now() + 200;
     } finally {
