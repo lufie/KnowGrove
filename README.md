@@ -6,6 +6,8 @@
 
 KnowGrove (言续 in Chinese) is a local-first knowledge workflow for people who collect more than they can organize. It keeps the original material in your Obsidian vault, helps extract useful structure, connects it to topics and evidence, and turns it into work you can reuse.
 
+[Install in Obsidian](https://community.obsidian.md/plugins/knowgrove) · Paste a link to save it as a note. No AI setup needed.
+
 Current source version: `2.9.3`. Obsidian community updates follow the matching GitHub release.
 
 ## One workflow from source to output
@@ -117,6 +119,12 @@ The production build creates `main.js` in the repository root. Release tags must
 ## Release status
 
 Find the latest published version in [GitHub Releases](https://github.com/lufie/KnowGrove/releases/latest). For the version available in the community directory, check the [KnowGrove listing](https://community.obsidian.md/plugins/knowgrove).
+
+## Contribute
+
+- If KnowGrove is useful to you, you can give the [project a star on GitHub](https://github.com/lufie/KnowGrove). To recommend it to someone, share the [Obsidian installation page](https://community.obsidian.md/plugins/knowgrove).
+- Have a suggestion or found a bug? Tell us what you were trying to do in [GitHub Issues](https://github.com/lufie/KnowGrove/issues). Steps to reproduce a problem are especially helpful.
+- [Fork the plugin](https://github.com/lufie/KnowGrove/fork) to make your own version. To contribute a translation, fix or feature back, build it locally and open a pull request. [Development instructions](https://github.com/lufie/KnowGrove#development)
 
 ## License
 

@@ -4,6 +4,8 @@
 
 KnowGrove est un flux de connaissances local pour celles et ceux qui collectent plus vite qu’ils n’organisent. Les sources restent dans le coffre Obsidian, sont structurées, reliées aux sujets et aux preuves, puis transformées en résultats réutilisables.
 
+[Installer dans Obsidian](https://community.obsidian.md/plugins/knowgrove) · Collez un lien pour l’enregistrer sous forme de note, sans avoir à configurer l’IA.
+
 Version actuelle du code source : `2.9.3`
 
 ## Un seul flux, de la source au résultat
@@ -41,5 +43,11 @@ Recherchez et installez KnowGrove dans **Réglages → Modules complémentaires 
 Pour une installation manuelle, téléchargez `main.js`, `manifest.json` et `styles.css` depuis la dernière version GitHub, copiez-les dans `<coffre>/.obsidian/plugins/knowgrove/`, rechargez Obsidian puis activez KnowGrove. Ne copiez jamais le fichier `data.json` d’une autre personne.
 
 Au premier lancement, collez un lien dans la liste de lecture et enregistrez-le. Ouvrez la note depuis la confirmation ou retrouvez-la via KnowGrove dans la barre latérale gauche. La configuration est proposée au moment de demander un résumé ou une transcription.
+
+## Contribuer
+
+- Si KnowGrove vous est utile, vous pouvez lui donner une étoile sur [GitHub](https://github.com/lufie/KnowGrove). Pour le faire découvrir à quelqu’un, partagez la [page d’installation sur Obsidian](https://community.obsidian.md/plugins/knowgrove).
+- Une idée ou un bug à signaler ? Décrivez ce que vous cherchiez à faire dans les [tickets GitHub](https://github.com/lufie/KnowGrove/issues). En cas de bug, indiquez si possible les étapes pour le reproduire.
+- Vous pouvez [créer un fork du plugin](https://github.com/lufie/KnowGrove/fork) pour développer votre propre version. Pour proposer une traduction, un correctif ou une fonctionnalité, testez votre modification en local puis ouvrez une pull request. [Guide de développement](https://github.com/lufie/KnowGrove#development)
 
 Consultez la [confidentialité](../../PRIVACY.md), la [sécurité](../../SECURITY.md) et la [licence MIT](../../LICENSE).
