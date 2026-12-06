@@ -1,9 +1,11 @@
-import { App, type ButtonComponent, Modal, Notice, Setting } from "obsidian";
+import { App, type ButtonComponent, Modal, Notice, Setting, type ToggleComponent } from "obsidian";
 import { translateKnowGroveText as t } from "./i18n";
 import { PLUGIN_RESET_SCOPES, type PluginResetCounts, type PluginResetScope } from "./plugin-reset";
+import type { WorkspaceResetPreview } from "./workspace-reset";
 
 const descriptions: Record<PluginResetScope, [string, string]> = {
   research: ["课题资料筛选", "清除旧候选、排除记录和失效的采纳路径。有效采纳记录保留，打开双窗格研究时重新查找候选。"],
+  "workspace-cleanup": ["主题工作区与旧验收", "将无引用的空主题模板和已识别的旧验收样本移入库内回收站，重建过时的插件 Base。选择课题资料筛选时会一并选中，可取消。"],
   "property-reviews": ["属性待复核", "清空待复核建议。已经写入笔记的属性保留。"],
   "attachment-history": ["附件引用历史", "清空历史引用记录和旧检查报告。下次检查以当前引用为起点，旧失联附件将不再列为候选。"],
   settings: ["插件设置与偏好", "恢复界面、阅读和功能偏好及属性规则默认值。保留连接、自动处理开关、治理范围和系统关联。"],
@@ -17,6 +19,7 @@ export class PluginResetModal extends Modal {
     app: App,
     private readonly counts: PluginResetCounts,
     private readonly unavailable: Partial<Record<PluginResetScope, string>>,
+    private readonly workspace: WorkspaceResetPreview,
     private readonly apply: (scopes: ReadonlySet<PluginResetScope>) => Promise<string>,
   ) {
     super(app);
@@ -30,18 +33,23 @@ export class PluginResetModal extends Modal {
   private render(confirming: boolean): void {
     const root = this.contentEl;
     root.empty();
-    root.createEl("p", { text: t(confirming ? "确认重置所选范围。插件会先在本库的插件配置目录备份受影响的数据。" : "选择要重置的范围。笔记、附件、评论、引用和创作成果均会保留。") });
+    root.createEl("p", { text: t(confirming ? "确认重置所选范围。插件会先在本库的插件配置目录备份受影响的数据。" : "选择要重置的范围。工作区清理会显示可回收的模板和测试材料，以及要重建的视图。") });
 
     if (confirming) {
       const list = root.createEl("ul");
       for (const scope of this.selected) {
         list.createEl("li", { text: this.scopeName(scope) });
       }
+      if (this.selected.has("workspace-cleanup")) {
+        this.renderWorkspaceActions(root, "将移入库内回收站", this.workspace.archive.map((group) => group.path));
+        this.renderWorkspaceActions(root, "将重建的 Base 视图", this.workspace.rebuild);
+      }
     }
 
     const actions = new Setting(root);
     let primary: HTMLButtonElement;
     let selectAll: ButtonComponent | undefined;
+    const toggles = new Map<PluginResetScope, ToggleComponent>();
     if (!confirming) {
       actions.addButton((button) => {
         selectAll = button.setButtonText(this.selectAllLabel());
@@ -77,15 +85,29 @@ export class PluginResetModal extends Modal {
         new Setting(root)
           .setName(this.scopeName(scope))
           .setDesc(this.unavailable[scope] ?? t(descriptions[scope][1]))
-          .addToggle((toggle) => toggle.setDisabled(Boolean(this.unavailable[scope])).setValue(this.selected.has(scope)).onChange((checked) => {
-            if (checked) this.selected.add(scope);
-            else this.selected.delete(scope);
-            primary.disabled = !this.selected.size;
-            selectAll?.setButtonText(this.selectAllLabel());
-          }));
+          .addToggle((toggle) => {
+            toggles.set(scope, toggle);
+            toggle.setDisabled(Boolean(this.unavailable[scope])).setValue(this.selected.has(scope)).onChange((checked) => {
+              if (checked) this.selected.add(scope);
+              else this.selected.delete(scope);
+              if (checked && scope === "research" && !this.unavailable["workspace-cleanup"] && this.counts["workspace-cleanup"]) {
+                this.selected.add("workspace-cleanup");
+                toggles.get("workspace-cleanup")?.setValue(true);
+              }
+              primary.disabled = !this.selected.size;
+              selectAll?.setButtonText(this.selectAllLabel());
+            });
+          });
       }
       root.appendChild(actions.settingEl);
     }
+  }
+
+  private renderWorkspaceActions(root: HTMLElement, title: string, paths: string[]): void {
+    if (!paths.length) return;
+    root.createEl("p", { text: t(title) });
+    const list = root.createEl("ul");
+    for (const path of paths) list.createEl("li").createEl("code", { text: path });
   }
 
   private availableScopes(): PluginResetScope[] {

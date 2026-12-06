@@ -3,6 +3,7 @@ import { createDefaultSettings, type KnowGroveSettings } from "./types";
 
 export const PLUGIN_RESET_SCOPES = [
   "research",
+  "workspace-cleanup",
   "property-reviews",
   "attachment-history",
   "settings",

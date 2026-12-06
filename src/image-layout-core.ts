@@ -14,6 +14,7 @@ export interface ImageOccurrence {
   alignment?: ImageAlignment;
   width?: number;
   height?: number;
+  tableCell?: boolean;
 }
 
 export interface ImageSyntaxUpdate {
@@ -204,7 +205,7 @@ function parseWikiImages(content: string): ImageOccurrence[] {
     if (match.index === undefined) continue;
     const raw = match[0];
     const inner = match[1] ?? "";
-    const parts = inner.split("|");
+    const parts = inner.split(/\\?\|/);
     const targetPart = parts.shift() ?? "";
     const legacy = stripLegacyAlignment(targetPart);
     if (!isWikiImageTarget(legacy.target)) continue;
@@ -308,7 +309,7 @@ function parseMarkdownImages(content: string): ImageOccurrence[] {
     const raw = content.slice(cursor, end);
     const altEnd = raw.indexOf("](");
     const alt = altEnd >= 0 ? raw.slice(2, altEnd) : "";
-    const altParts = alt.split("|");
+    const altParts = alt.split(/\\?\|/);
     let alignment: ImageAlignment | undefined;
     let width: number | undefined;
     let height: number | undefined;
@@ -366,10 +367,10 @@ function normalizeTargetForComparison(value: string): string {
   return normalized.toLowerCase();
 }
 
-function targetMatches(occurrence: ImageOccurrence, sourceHint: string): boolean {
+export function imageTargetMatches(occurrence: ImageOccurrence, sourceHint: string): boolean {
   const a = normalizeTargetForComparison(occurrence.target);
   const b = normalizeTargetForComparison(sourceHint);
-  if (!a || !b) return true;
+  if (!a || !b) return false;
   if (a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`)) return true;
   const aName = a.split("/").pop();
   const bName = b.split("/").pop();
@@ -381,13 +382,19 @@ export function findImageOccurrence(
   hintOffset: number,
   sourceHint = "",
 ): ImageOccurrence | null {
-  const candidates = parseImageOccurrences(content);
-  if (!candidates.length) return null;
-  const matching = sourceHint ? candidates.filter((candidate) => targetMatches(candidate, sourceHint)) : candidates;
-  const pool = matching.length ? matching : candidates;
+  return findImageOccurrenceIn(parseImageOccurrences(content), hintOffset, sourceHint);
+}
+
+export function findImageOccurrenceIn(
+  candidates: readonly ImageOccurrence[],
+  hintOffset: number,
+  sourceHint: string,
+): ImageOccurrence | null {
+  const pool = sourceHint ? candidates.filter((candidate) => imageTargetMatches(candidate, sourceHint)) : candidates;
   let best: ImageOccurrence | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
   for (const candidate of pool) {
+    if (candidate.from <= hintOffset && hintOffset < candidate.to) return candidate;
     const distance = hintOffset < candidate.from
       ? candidate.from - hintOffset
       : hintOffset > candidate.to
@@ -406,15 +413,15 @@ function metadata(alignment?: ImageAlignment, reference?: string): string {
   return values.length ? ` <!-- knowgrove:image ${values.join(" ")} -->` : "";
 }
 
-function cleanMarkdownAlt(alt: string): string {
-  const parts = alt.split("|");
+function cleanMarkdownAlt(alt: string): string[] {
+  const parts = alt.split(/\\?\|/);
   const retained = [parts[0] ?? ""];
   for (const rawPart of parts.slice(1)) {
     const part = rawPart.trim().toLowerCase();
     if (ALIGNMENTS.has(part as ImageAlignment) || SIZE_TOKEN.test(part)) continue;
     retained.push(rawPart);
   }
-  return retained.join("|");
+  return retained;
 }
 
 function stripAlignmentFragmentFromMarkdownRaw(raw: string): string {
@@ -429,7 +436,8 @@ function stripAlignmentFragmentFromMarkdownRaw(raw: string): string {
 export function updateImageSyntax(occurrence: ImageOccurrence, update: ImageSyntaxUpdate): string {
   if (occurrence.kind === "wiki") {
     const inner = occurrence.raw.slice(3, -2);
-    const parts = inner.split("|");
+    const parts = inner.split(/\\?\|/);
+    const separator = occurrence.tableCell || inner.includes("\\|") ? "\\|" : "|";
     const base = stripLegacyAlignment(parts.shift() ?? occurrence.target).target;
     const retained = parts.filter((part) => {
       const normalized = part.trim().toLowerCase();
@@ -442,24 +450,41 @@ export function updateImageSyntax(occurrence: ImageOccurrence, update: ImageSynt
       nextParts.push(occurrence.height ? `${occurrence.width}x${occurrence.height}` : `${occurrence.width}`);
     }
     const alignment = update.reset ? undefined : (update.alignment ?? occurrence.alignment);
-    return `![[${nextParts.join("|")}]]${metadata(alignment, occurrence.reference)}`;
+    return `![[${nextParts.join(separator)}]]${metadata(alignment, occurrence.reference)}`;
   }
 
   const marker = occurrence.raw.indexOf("](");
   if (marker < 0) return occurrence.unitRaw;
   const currentAlt = occurrence.raw.slice(2, marker);
-  const cleanAlt = cleanMarkdownAlt(currentAlt);
+  const separator = occurrence.tableCell || currentAlt.includes("\\|") ? "\\|" : "|";
+  const nextAlt = cleanMarkdownAlt(currentAlt);
   const rawWithoutLegacyFragment = stripAlignmentFragmentFromMarkdownRaw(occurrence.raw);
   const currentMarker = rawWithoutLegacyFragment.indexOf("](");
   const destination = rawWithoutLegacyFragment.slice(currentMarker + 2, -1);
-  let nextAlt = cleanAlt;
   if (!update.reset && update.width) {
-    nextAlt = `${cleanAlt}|${Math.round(update.width)}${update.height ? `x${Math.round(update.height)}` : ""}`;
+    nextAlt.push(`${Math.round(update.width)}${update.height ? `x${Math.round(update.height)}` : ""}`);
   } else if (!update.reset && occurrence.width) {
-    nextAlt = `${cleanAlt}|${occurrence.width}${occurrence.height ? `x${occurrence.height}` : ""}`;
+    nextAlt.push(`${occurrence.width}${occurrence.height ? `x${occurrence.height}` : ""}`);
   }
   const alignment = update.reset ? undefined : (update.alignment ?? occurrence.alignment);
-  return `![${nextAlt}](${destination})${metadata(alignment, occurrence.reference)}`;
+  return `![${nextAlt.join(separator)}](${destination})${metadata(alignment, occurrence.reference)}`;
+}
+
+/** Return source offsets within a table row without counting escaped pipes as cell boundaries. */
+export function imageTableCellBounds(text: string, column: number): { from: number; to: number } | null {
+  const first = text.search(/\S/);
+  if (first < 0) return null;
+  let from = text[first] === "|" ? first + 1 : first;
+  let currentColumn = 0;
+  for (let i = from; i < text.length; i += 1) {
+    if (text[i] !== "|" || isEscaped(text, i)) continue;
+    if (currentColumn === column) return { from, to: i };
+    from = i + 1;
+    currentColumn += 1;
+  }
+  return currentColumn === column && text.slice(from).trim()
+    ? { from, to: text.length }
+    : null;
 }
 
 function lineBounds(content: string, offset: number): { from: number; to: number; text: string } {
