@@ -163,6 +163,24 @@ test("the first-save journey and on-demand setup have native instructions for ea
   }
 });
 
+test("community links and sharing feedback use the current UI language", () => {
+  const invitation = "如果言续对你有帮助，欢迎在 GitHub 上点个 Star。";
+  const labels = [
+    "参与开源", invitation, "GitHub 项目", "反馈问题或建议", "参与开发",
+    "复制安装链接", "已复制安装链接", "打开安装页面",
+  ];
+  for (const locale of SUPPORTED_LOCALES) {
+    for (const label of labels) {
+      const english = knownEnglishTranslation(label);
+      assert.ok(english, label);
+      const translation = translateKnowGroveText(label, locale);
+      if (locale !== "zh-CN") assert.notEqual(translation, label, `${locale}: ${label}`);
+      if (locale !== "en") assert.notEqual(translation, english, `${locale}: ${label}`);
+    }
+    assert.ok(translateKnowGroveText(invitation, locale).includes(knowGroveDisplayName(locale)), locale);
+  }
+});
+
 test("reading card actions localize their instructions while preserving the note name verbatim", () => {
   const name = "言续 $& {name} / 読書  1";
   const templates = ["打开 {name}", "标记 {name} 为已读", "已读：{name}，点击标记为未读", "更多：{name}", "无法为文件生成唯一名称：{name}"];

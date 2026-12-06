@@ -6,7 +6,7 @@ KnowGrove는 수집 속도가 정리 속도보다 빠른 사용자를 위한 로
 
 [Obsidian에 설치](https://community.obsidian.md/plugins/knowgrove) · 링크를 붙여넣으면 노트로 저장할 수 있습니다. AI를 미리 설정할 필요는 없습니다.
 
-현재 소스 버전: `2.9.3`
+현재 소스 버전: `2.9.4`
 
 ## 자료에서 결과물까지 하나의 흐름으로
 

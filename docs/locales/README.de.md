@@ -6,7 +6,7 @@ KnowGrove ist ein lokaler Wissensworkflow für alle, die schneller sammeln als o
 
 [In Obsidian installieren](https://community.obsidian.md/plugins/knowgrove) · Füge einen Link ein und speichere ihn als Notiz. Dafür brauchst du keine KI einzurichten.
 
-Aktuelle Quellcodeversion: `2.9.3`
+Aktuelle Quellcodeversion: `2.9.4`
 
 ## Ein Workflow von der Quelle zum Ergebnis
 

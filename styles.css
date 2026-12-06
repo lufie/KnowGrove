@@ -4295,6 +4295,41 @@ button.knowgrove-property-issue-row:hover {
   border-top: 0;
 }
 
+.knowgrove-community-footer {
+  margin-block-start: var(--size-4-5);
+  padding-block-start: var(--size-4-3);
+  border-block-start: 1px solid var(--background-modifier-border);
+}
+
+.knowgrove-community-footer .setting-item-heading {
+  padding-block: 0;
+  border: 0;
+}
+
+.knowgrove-community-footer p {
+  margin-block: var(--size-4-1) var(--size-4-3);
+}
+
+.knowgrove-community-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2) var(--size-4-4);
+  font-size: var(--font-ui-small);
+}
+
+.knowgrove-community-actions > * {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.knowgrove-community-actions > button {
+  height: auto;
+  padding: var(--size-2-2) var(--size-4-2);
+  white-space: normal;
+}
+
 .knowgrove-settings-module {
   margin-top: var(--size-4-3, 12px);
   border-bottom: 1px solid var(--background-modifier-border);
