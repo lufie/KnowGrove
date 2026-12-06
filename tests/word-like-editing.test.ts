@@ -29,6 +29,23 @@ test("repairs punctuation before a strong closing marker followed by Chinese tex
     ["定义", "BIS（国际清算银行）", "黄金掉期（Gold Swap）", "美元作抵押"]);
 });
 
+test("repairs Chinese bold around inline code and beside wikilinks", () => {
+  const lines = [
+    "- **影响对象**：主要影响**伦敦现货金（`XAU/USD`）**的流动性。",
+    "- **理性边界**：如美债利率破 `5%`，因此作为 [[参考]] 中**“资金与实物证据簇”的辅助指标**，必须与 `10Y TIPS` 交叉验证。",
+  ];
+  const parts = lines.map((line) => cjkPreviewStrongRanges(line).map(({ from, to }) => line.slice(from, to)));
+  assert.deepEqual(parts, [
+    ["影响对象", "伦敦现货金（`XAU/USD`）"],
+    ["理性边界", "“资金与实物证据簇”的辅助指标"],
+  ]);
+});
+
+test("literal stars inside inline code or a wikilink stay outside the strong markers", () => {
+  const line = "保留 ``**原样**`` 和 [[链接|**别名**]]。正文**“引用”事项**结束。";
+  assert.deepEqual(cjkPreviewStrongRanges(line).map(({ from, to }) => line.slice(from, to)), ["“引用”事项"]);
+});
+
 test("leaves standard, escaped, code, and ambiguous strong syntax to the native preview", () => {
   for (const line of [
     "**银行（BIS）** 被称为央行",
