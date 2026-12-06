@@ -133,6 +133,7 @@ test("settings module titles and descriptions have translations across supported
 
 test("the first-save journey and on-demand setup have native instructions for each supported language", () => {
   const uiText = [
+    "言续设置",
     "把想稍后读的链接存进 Obsidian",
     "粘贴网页链接，每行一条",
     "请粘贴以 http:// 或 https:// 开头的链接。",
